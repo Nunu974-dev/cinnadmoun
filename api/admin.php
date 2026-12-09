@@ -56,14 +56,19 @@ function valid_id(string $id, int $len): bool { return (bool)preg_match('/^[a-f0
 function cents($v): int { return (int)round((float)str_replace(',', '.', (string)$v) * 100); }
 
 function settings(): array {
-    return array_merge([
-        'business_name' => "Cinnad'moun", 'legal_name' => '', 'address' => '', 'siret' => '',
+    $defaults = [
+        'business_name' => "Cinnad'moun", 'legal_name' => 'Pizza Club', 'address' => "43 rue du Four à Chaux\n97410 Saint-Pierre",
+        'siret' => '88242155500013', 'rcs' => 'RCS Saint-Pierre 882 421 555', 'vat_number' => '',
         'phone' => '+262 692 37 72 43', 'email' => 'contact@cinnadmoun.re',
         'vat_rate' => 0, 'vat_mention' => 'TVA non applicable, art. 293 B du CGI',
         'iban' => '', 'bic' => '',
         'quote_validity_days' => 30, 'payment_terms' => 'Paiement à réception de facture',
         'footer' => '',
-    ], store_read('settings'));
+    ];
+    $saved = store_read('settings');
+    // Un réglage enregistré vide ne doit pas effacer l'identité de l'émetteur
+    foreach (['business_name', 'legal_name', 'address', 'siret', 'rcs'] as $k) if (trim((string)($saved[$k] ?? '')) === '') unset($saved[$k]);
+    return array_merge($defaults, $saved);
 }
 
 // Recalcule les totaux côté serveur (en centimes) : on ne fait jamais confiance au navigateur.
@@ -166,6 +171,8 @@ function doc_html(array $d, bool $email = false): string {
     if ($s['legal_name'] && $s['legal_name'] !== $s['business_name']) $seller .= '<br>' . esc($s['business_name']);
     if ($s['address']) $seller .= '<br>' . nl2br(esc($s['address']));
     if ($s['siret']) $seller .= '<br>SIRET : ' . esc($s['siret']);
+    if ($s['rcs']) $seller .= '<br>' . esc($s['rcs']);
+    if ($s['vat_number']) $seller .= '<br>N° TVA : ' . esc($s['vat_number']);
     $seller .= '<br>' . esc($s['phone']) . ' · ' . esc($s['email']);
 
     $buyer = '<strong>' . esc($c['name'] ?? '') . '</strong>';
@@ -193,7 +200,7 @@ function doc_html(array $d, bool $email = false): string {
 
     $css = 'body{font-family:Helvetica,Arial,sans-serif;color:#2C2C2C;margin:0;background:#f4f1ea}.page{max-width:780px;margin:0 auto;background:#fff;padding:40px 44px}'
         . 'table{width:100%;border-collapse:collapse}.head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:30px;letter-spacing:3px;color:#6B4E2B}'
-        . '.num{font-size:15px;margin-top:4px}.meta div{font-size:13px;margin-top:3px}.meta span{color:#777;display:inline-block;min-width:110px}'
+        . '.logo{display:block;height:64px;width:auto;margin:0 0 14px -6px}.num{font-size:15px;margin-top:4px}.meta div{font-size:13px;margin-top:3px}.meta span{color:#777;display:inline-block;min-width:110px}'
         . '.parties{display:flex;gap:30px;margin:28px 0;font-size:13px;line-height:1.55}.parties>div{flex:1}.parties h4{margin:0 0 6px;color:#8B6F47;font-size:11px;letter-spacing:1.5px;text-transform:uppercase}'
         . '.lines th{background:#F5F1E8;text-align:left;font-size:12px;padding:8px;color:#6B4E2B}.lines td{padding:9px 8px;border-bottom:1px solid #eee;font-size:13px;vertical-align:top}.r{text-align:right}.lines th.r{text-align:right}'
         . '.tot{width:300px;margin:18px 0 0 auto;font-size:13px}.tot td{padding:5px 8px}.tot .grand td{font-weight:bold;font-size:15px;border-top:2px solid #6B4E2B}'
@@ -201,7 +208,7 @@ function doc_html(array $d, bool $email = false): string {
         . '.bar{max-width:780px;margin:0 auto;padding:12px 0;text-align:right}.bar button{background:#6B4E2B;color:#fff;border:0;padding:10px 18px;border-radius:6px;font-size:14px;cursor:pointer}'
         . '@media print{body{background:#fff}.bar{display:none}.page{padding:0;max-width:none}}';
 
-    $doc = '<div class="page"><div class="head"><div><h1>' . $title . '</h1><div class="num">N° ' . esc($d['number']) . '</div></div><div class="meta">' . $meta . '</div></div>'
+    $doc = '<div class="page"><div class="head"><div><img class="logo" src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '"><h1>' . $title . '</h1><div class="num">N° ' . esc($d['number']) . '</div></div><div class="meta">' . $meta . '</div></div>'
         . '<div class="parties"><div><h4>Émetteur</h4>' . $seller . '</div><div><h4>Client</h4>' . $buyer . '</div></div>'
         . '<table class="lines"><thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit.</th><th class="r">Total</th></tr></thead><tbody>' . $rows . '</tbody></table>'
         . '<table class="tot">' . $tot . '</table><div class="foot">' . $foot . '</div></div>';
