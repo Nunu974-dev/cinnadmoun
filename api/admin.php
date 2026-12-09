@@ -129,7 +129,7 @@ function order_summary(string $id, array $o): array {
         'products' => $ord['products'] ?? [], 'deliveryFee' => (float)($ord['deliveryFee'] ?? 0),
         'total' => $total, 'deposit' => $deposit, 'balance' => max(0, round($total - $deposit, 2)),
         'status' => $adm['status'] ?? 'nouvelle', 'balancePaid' => !empty($adm['balancePaid']), 'notes' => $adm['notes'] ?? '',
-        'tally' => production_tally($ord),
+        'tally' => production_tally($ord), 'manual' => !empty($o['manual']), 'client_id' => $o['client_id'] ?? '',
     ];
 }
 
@@ -171,6 +171,7 @@ function doc_html(array $d, bool $email = false): string {
     $buyer = '<strong>' . esc($c['name'] ?? '') . '</strong>';
     if (!empty($c['company'])) $buyer .= '<br>' . esc($c['company']);
     if (!empty($c['address'])) $buyer .= '<br>' . nl2br(esc($c['address']));
+    if (!empty($c['siret'])) $buyer .= '<br>SIRET : ' . esc($c['siret']);
     if (!empty($c['email'])) $buyer .= '<br>' . esc($c['email']);
     if (!empty($c['phone'])) $buyer .= '<br>' . esc($c['phone']);
 
@@ -237,6 +238,31 @@ case 'order_update':
     if (!order_write($id, $o)) json_out(500, ['error' => 'Écriture impossible (droits sur api/orders ?)']);
     json_out(200, ['order' => order_summary($id, $o)]);
 
+// Saisie manuelle d'une commande (ex. commande pro reçue par email)
+case 'order_create':
+    $client = find_client((string)($body['client_id'] ?? ''));
+    if (!$client) json_out(400, ['error' => 'Choisissez un client du répertoire']);
+    $date = (string)($body['deliveryDate'] ?? '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) json_out(400, ['error' => 'Date de livraison invalide']);
+    $products = []; $sub = 0;
+    foreach (clean_lines($body['lines'] ?? []) as $l) {
+        $t = (int)round($l['qty'] * $l['price'] * 100); $sub += $t;
+        $products[] = ['name' => $l['label'], 'option' => '', 'quantity' => $l['qty'], 'unitPrice' => $l['price'], 'total' => $t / 100, 'composition' => ''];
+    }
+    $fee = max(0, cents($body['deliveryFee'] ?? 0));
+    $total = ($sub + $fee) / 100;
+    $deposit = min(max(0, cents($body['deposit'] ?? 0)), $sub + $fee) / 100;
+    $order = [
+        'customerInfo' => ['firstName' => $client['company'] ?: $client['name'], 'lastName' => $client['company'] ? '(' . $client['name'] . ')' : '', 'email' => $client['email'] ?? '', 'phone' => $client['phone'] ?? '',
+            'address' => $client['address'] ?? '', 'zone' => 'pro', 'pickupPoint' => mb_substr(trim((string)($body['place'] ?? '')), 0, 300),
+            'deliveryDate' => $date, 'message' => mb_substr(trim((string)($body['message'] ?? '')), 0, 2000)],
+        'orderDetails' => ['products' => $products, 'subtotal' => $sub / 100, 'deliveryFee' => $fee / 100, 'total' => $total, 'deposit' => $deposit, 'balance' => $total - $deposit],
+        'created' => date('c'), 'paid' => true, 'paidAt' => date('c'), 'depositPaid' => $deposit, 'manual' => true, 'client_id' => $client['id'],
+    ];
+    $oid = bin2hex(random_bytes(8));
+    if (!order_write($oid, $order)) json_out(500, ['error' => 'Écriture impossible (droits sur api/orders ?)']);
+    json_out(200, ['order' => order_summary($oid, $order)]);
+
 // Rattrape les commandes payées avant la mise en place du panneau en interrogeant Stripe
 case 'orders_sync':
     $count = 0; $after = '';
@@ -268,7 +294,7 @@ case 'client_save':
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) json_out(400, ['error' => 'Email invalide']);
     $id = (string)($body['id'] ?? ''); $saved = null; $dup = false;
     store_update('clients', function (array $list) use ($body, $name, $email, $id, &$saved, &$dup) {
-        $rec = ['name' => $name, 'company' => trim((string)($body['company'] ?? '')), 'email' => $email, 'phone' => trim((string)($body['phone'] ?? '')),
+        $rec = ['name' => $name, 'company' => trim((string)($body['company'] ?? '')), 'siret' => preg_replace('/\D/', '', (string)($body['siret'] ?? '')), 'email' => $email, 'phone' => trim((string)($body['phone'] ?? '')),
                 'address' => trim((string)($body['address'] ?? '')), 'notes' => trim((string)($body['notes'] ?? ''))];
         foreach ($list as $c) if ($email !== '' && ($c['id'] ?? '') !== $id && mb_strtolower($c['email'] ?? '') === mb_strtolower($email)) { $dup = true; return $list; }
         if ($id !== '') {
@@ -293,6 +319,33 @@ case 'clients_import':
     foreach (all_orders() as $o) if ($o['paid'] && $o['email']) client_upsert_from_order($o['email'], ['phone' => $o['phone']], $o['name']);
     json_out(200, ['added' => count(store_read('clients')) - $n0]);
 
+// Recherche dans l'Annuaire des Entreprises (API publique data.gouv.fr) : SIRET, SIREN ou nom
+case 'company_search':
+    $q = trim((string)($_GET['q'] ?? ''));
+    $digits = preg_replace('/\D/', '', $q);
+    if (preg_match('/^\d{9}$|^\d{14}$/', $digits)) $q = $digits;
+    if (mb_strlen($q) < 3) json_out(400, ['error' => 'Saisissez au moins 3 caractères']);
+    $ch = curl_init('https://recherche-entreprises.api.gouv.fr/search?per_page=8&q=' . urlencode($q));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'cinnadmoun-site/1.0']);
+    $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    $res = $raw ? json_decode($raw, true) : null;
+    if ($code === 429) json_out(429, ['error' => 'Annuaire saturé, réessayez dans quelques secondes']);
+    if (!is_array($res) || $code >= 400) json_out(502, ['error' => 'Annuaire des entreprises indisponible']);
+    $out = [];
+    foreach ($res['results'] ?? [] as $r) {
+        $etab = $r['siege'] ?? [];
+        foreach ($r['matching_etablissements'] ?? [] as $m) if ($digits !== '' && ($m['siret'] ?? '') === $digits) $etab = $m; // SIRET précis demandé
+        $out[] = [
+            'name'    => $r['nom_raison_sociale'] ?: ($r['nom_complet'] ?? ''),
+            'display' => $r['nom_complet'] ?? '',
+            'siren'   => $r['siren'] ?? '',
+            'siret'   => $etab['siret'] ?? '',
+            'address' => ucwords(mb_strtolower((string)($etab['adresse'] ?? '')), " -'"),
+            'active'  => ($r['etat_administratif'] ?? 'A') === 'A' && ($etab['etat_administratif'] ?? 'A') === 'A',
+        ];
+    }
+    json_out(200, ['results' => $out]);
+
 // ----- Devis & factures -----
 case 'docs':
     $list = store_read('documents');
@@ -308,7 +361,7 @@ case 'doc_prefill':
     $o = order_load($oid);
     if (!$o) json_out(404, ['error' => 'Commande introuvable']);
     $sum = order_summary($oid, $o);
-    $cid = $sum['email'] ? client_upsert_from_order($sum['email'], $o['customerInfo'] ?? [], $sum['name']) : '';
+    $cid = $sum['client_id'] ?: ($sum['email'] ? client_upsert_from_order($sum['email'], $o['customerInfo'] ?? [], $sum['name']) : '');
     $lines = [];
     foreach ($sum['products'] as $p) {
         $label = trim(($p['name'] ?? '') . ' ' . item_label($p));
@@ -318,7 +371,7 @@ case 'doc_prefill':
     if ($sum['deliveryFee'] > 0) $lines[] = ['label' => 'Frais de livraison', 'qty' => 1, 'price' => $sum['deliveryFee']];
     json_out(200, ['draft' => ['client_id' => $cid, 'lines' => $lines, 'order_id' => $oid,
         'deposit_paid' => !empty($o['paid']) ? $sum['deposit'] : 0,
-        'notes' => $sum['deliveryDate'] ? 'Commande en ligne — retrait le ' . fr_date($sum['deliveryDate']) . ($sum['pickupPoint'] ? ' (' . $sum['pickupPoint'] . ')' : '') : 'Commande en ligne']]);
+        'notes' => $sum['deliveryDate'] ? ($sum['manual'] ? 'Commande' : 'Commande en ligne') . ' — livraison le ' . fr_date($sum['deliveryDate']) . ($sum['pickupPoint'] ? ' (' . $sum['pickupPoint'] . ')' : '') : 'Commande']]);
 
 case 'doc_save':
     $s = settings();
@@ -330,7 +383,7 @@ case 'doc_save':
     $extra = $type === 'invoice'
         ? ['due_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['due_date'] ?? '')) ? $body['due_date'] : $date]
         : ['valid_until' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['valid_until'] ?? '')) ? $body['valid_until'] : date('Y-m-d', strtotime($date . ' +' . (int)$s['quote_validity_days'] . ' days'))];
-    $fields = ['client_id' => $client['id'], 'client' => ['name' => $client['name'], 'company' => $client['company'] ?? '', 'email' => $client['email'] ?? '', 'phone' => $client['phone'] ?? '', 'address' => $client['address'] ?? ''],
+    $fields = ['client_id' => $client['id'], 'client' => ['name' => $client['name'], 'company' => $client['company'] ?? '', 'siret' => $client['siret'] ?? '', 'email' => $client['email'] ?? '', 'phone' => $client['phone'] ?? '', 'address' => $client['address'] ?? ''],
                'date' => $date, 'lines' => $lines, 'discount' => cents($body['discount'] ?? 0) / 100, 'deposit_paid' => cents($body['deposit_paid'] ?? 0) / 100,
                'notes' => mb_substr((string)($body['notes'] ?? ''), 0, 2000), 'order_id' => valid_id((string)($body['order_id'] ?? ''), 16) ? $body['order_id'] : ''] + $extra;
 

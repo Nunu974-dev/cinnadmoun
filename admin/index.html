@@ -169,6 +169,7 @@ function viewOrders() {
     <select id="fs"><option value="">Tous les statuts</option>${Object.entries(S.statuses).map(([k, v]) => `<option value="${k}" ${S.fStatus === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="unp" style="width:auto" ${S.showUnpaid ? 'checked' : ''}> Afficher non payées (${unpaidCount})</label>
     <span class="sp"></span>
+    <button class="btn" id="newo">+ Nouvelle commande</button>
     <button class="btn ghost" id="sync" title="Récupère depuis Stripe les commandes payées avant la mise en place du panneau">Synchroniser Stripe</button>
   </div>
   <div class="card">${list.length ? `<table><thead><tr><th>Retrait</th><th>Client</th><th class="hide-m">Point</th><th class="r">Total</th><th class="r">Solde dû</th><th>Statut</th></tr></thead><tbody>
@@ -183,6 +184,7 @@ function viewOrders() {
   $('#q').oninput = ev => { S.q = ev.target.value; const p = ev.target.selectionStart; viewOrders(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p); };
   $('#fs').onchange = ev => { S.fStatus = ev.target.value; viewOrders(); };
   $('#unp').onchange = ev => { S.showUnpaid = ev.target.checked; viewOrders(); };
+  $('#newo').onclick = () => run(async () => { S.clients = (await api('clients')).clients; orderCreate(); });
   $('#sync').onclick = () => run(async () => { const d = await api('orders_sync', {}); toast(`${d.updated} commande(s) marquée(s) payée(s)`); go('orders'); });
   document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => orderDialog(tr.dataset.id));
 }
@@ -194,7 +196,7 @@ function orderDialog(id) {
   openDlg(`Commande de ${e(o.name)}`, `
     <div class="kv"><span>Retrait</span><b>${frDate(o.deliveryDate)}</b><span>Point</span><div>${e(o.pickupPoint)} <span class="mut">(${e(o.zone)})</span></div>
     <span>Téléphone</span><div><a href="tel:${e(o.phone)}">${e(o.phone)}</a></div><span>Email</span><div><a href="mailto:${e(o.email)}">${e(o.email)}</a></div>
-    <span>Paiement</span><div>${o.paid ? `Acompte ${eur(o.deposit)} payé le ${frDate(o.paidAt)}` : '<span class="tag bad">Acompte non confirmé</span>'}</div></div>
+    <span>Paiement</span><div>${o.manual ? `Commande saisie manuellement${o.deposit ? ' · acompte ' + eur(o.deposit) : ''}` : o.paid ? `Acompte ${eur(o.deposit)} payé le ${frDate(o.paidAt)}` : '<span class="tag bad">Acompte non confirmé</span>'}</div></div>
     ${o.message ? `<div class="sec">Message du client</div><div>${e(o.message)}</div>` : ''}
     <div class="sec">Détail</div>
     <table><tbody>${items}${o.deliveryFee ? `<tr><td>Livraison</td><td></td><td class="r">${eur(o.deliveryFee)}</td></tr>` : ''}<tr><td><b>Total</b></td><td></td><td class="r"><b>${eur(o.total)}</b></td></tr></tbody></table>
@@ -213,6 +215,38 @@ function orderDialog(id) {
   $('#o_q').onclick = () => fromOrder('quote'); $('#o_i').onclick = () => fromOrder('invoice');
 }
 
+// Commande saisie à la main (ex. commande pro reçue par email) : elle rejoint la liste, puis devis/facture en un clic
+function orderCreate() {
+  const lines = [{ label: '', qty: 1, price: '' }];
+  const presets = [['Cinnamon roll Le Classique', 4.5], ['Box de 4 Le Classique', 17], ['Cinnamon roll Pomme Cannelle', 5], ['Box de 4 Pomme Cannelle', 18], ['Cinnamon roll Cacahuète', 5.5], ['Box de 4 Cacahuète', 20],
+    ['Cinnamon roll Chocolat', 5.5], ['Box de 4 Chocolat', 20], ['Cinnamon roll Bueno', 5.5], ['Box de 4 Bueno', 20], ['Box Découverte', 21], ['Tiramisu Oreo', 10], ['Tiramisu Spéculoos', 10]];
+  openDlg('Nouvelle commande', `<div class="grid">
+    <div class="full"><label>Client *</label><select id="n_cl"><option value="">— Choisir un client —</option>${S.clients.map(c => `<option value="${c.id}">${e(c.company || c.name)}${c.company ? ' · ' + e(c.name) : ''}</option>`).join('')}</select>
+    <div class="mut">Client absent ? Créez-le d'abord dans l'onglet Clients (recherche SIRET possible).</div></div>
+    <div><label>Date de livraison / retrait *</label><input type="date" id="n_dt"></div><div><label>Lieu de livraison</label><input id="n_pl" placeholder="Adresse ou point de retrait"></div></div>
+    <div class="sec">Produits</div>
+    <div style="display:flex;gap:8px;margin-bottom:8px"><select id="n_pre"><option value="">+ Ajouter un produit du catalogue…</option>${presets.map((p, i) => `<option value="${i}">${e(p[0])} — ${eur(p[1])}</option>`).join('')}</select></div>
+    <table class="lines"><thead><tr><th>Désignation</th><th style="width:70px">Qté</th><th style="width:100px">Prix (€)</th><th class="r" style="width:90px">Total</th><th style="width:30px"></th></tr></thead><tbody id="n_ls"></tbody></table>
+    <button class="btn ghost sm" id="n_add" style="margin-top:8px">+ Ligne libre</button>
+    <div class="grid" style="margin-top:16px"><div><label>Frais de livraison (€)</label><input id="n_fee" inputmode="decimal"></div><div><label>Acompte déjà reçu (€)</label><input id="n_dep" inputmode="decimal"></div>
+    <div class="full"><label>Remarques (copie du mail, instructions…)</label><textarea id="n_msg"></textarea></div></div><div class="tot" id="n_tot"></div>`,
+    `<button class="btn" id="n_ok">Enregistrer la commande</button>`);
+  const num = v => parseFloat(String(v).replace(',', '.')) || 0;
+  const totals = () => { const sub = lines.reduce((n, l) => n + Math.round(num(l.qty) * num(l.price) * 100), 0) / 100, t = sub + num($('#n_fee').value);
+    $('#n_tot').innerHTML = `<div class="g"><span>Total</span><span>${eur(t)}</span></div>`; };
+  const paint = () => { $('#n_ls').innerHTML = lines.map((l, i) => `<tr><td><input data-k="label" data-i="${i}" value="${e(l.label)}" placeholder="Désignation"></td><td><input data-k="qty" data-i="${i}" inputmode="decimal" value="${e(l.qty)}"></td>
+      <td><input data-k="price" data-i="${i}" inputmode="decimal" value="${e(l.price)}"></td><td class="r" id="nt${i}">${eur(num(l.qty) * num(l.price))}</td><td><button class="x" data-rm="${i}">×</button></td></tr>`).join(''); totals(); };
+  $('#n_ls').oninput = ev => { const t = ev.target, i = t.dataset.i; if (i === undefined) return; lines[i][t.dataset.k] = t.value; $('#nt' + i).textContent = eur(num(lines[i].qty) * num(lines[i].price)); totals(); };
+  $('#n_ls').onclick = ev => { const i = ev.target.dataset.rm; if (i === undefined) return; lines.splice(i, 1); if (!lines.length) lines.push({ label: '', qty: 1, price: '' }); paint(); };
+  $('#n_add').onclick = () => { lines.push({ label: '', qty: 1, price: '' }); paint(); };
+  $('#n_pre').onchange = ev => { if (ev.target.value === '') return; const p = presets[ev.target.value]; if (lines.length === 1 && !lines[0].label) lines.pop(); lines.push({ label: p[0], qty: 1, price: p[1] }); ev.target.value = ''; paint(); };
+  $('#n_fee').oninput = totals; paint();
+  $('#n_ok').onclick = () => run(async () => {
+    const d = await api('order_create', { client_id: $('#n_cl').value, deliveryDate: $('#n_dt').value, place: $('#n_pl').value, lines, deliveryFee: $('#n_fee').value, deposit: $('#n_dep').value, message: $('#n_msg').value });
+    S.orders.unshift(d.order); $('#dlg').close(); viewOrders(); toast('Commande enregistrée'); orderDialog(d.order.id);
+  });
+}
+
 // ---------- Clients ----------
 function viewClients() {
   const q = S.q.toLowerCase();
@@ -220,7 +254,7 @@ function viewClients() {
   $('#main').innerHTML = `<div class="bar"><input id="q" placeholder="Rechercher un client…" value="${e(S.q)}"><span class="sp"></span>
     <button class="btn ghost" id="imp">Importer depuis les commandes</button><button class="btn" id="add">+ Nouveau client</button></div>
     <div class="card">${list.length ? `<table><thead><tr><th>Nom</th><th>Email</th><th>Téléphone</th><th class="hide-m">Adresse</th><th></th></tr></thead><tbody>
-    ${list.map(c => `<tr><td><b>${e(c.name)}</b>${c.company ? `<div class="mut">${e(c.company)}</div>` : ''}</td><td>${e(c.email)}</td><td>${e(c.phone)}</td><td class="hide-m">${e(c.address)}</td>
+    ${list.map(c => `<tr><td><b>${e(c.name)}</b>${c.company ? `<div class="mut">${e(c.company)}${c.siret ? ' · ' + e(c.siret) : ''}</div>` : ''}</td><td>${e(c.email)}</td><td>${e(c.phone)}</td><td class="hide-m">${e(c.address)}</td>
     <td class="r"><div class="actions" style="justify-content:flex-end"><button class="btn ghost sm" data-q="${c.id}">Devis</button><button class="btn ghost sm" data-i="${c.id}">Facture</button><button class="btn ghost sm" data-e="${c.id}">Modifier</button></div></td></tr>`).join('')}
     </tbody></table>` : '<div class="empty">Aucun client. Importez-les depuis vos commandes ou ajoutez-en un.</div>'}</div>`;
   $('#q').oninput = ev => { S.q = ev.target.value; const p = ev.target.selectionStart; viewClients(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p); };
@@ -233,10 +267,30 @@ function viewClients() {
 
 function clientDialog(c = {}) {
   const f = (k, label, cls = '', tag = 'input') => `<div class="${cls}"><label>${label}</label><${tag} id="c_${k}" ${tag === 'input' ? `value="${e(c[k])}"` : ''}>${tag === 'textarea' ? e(c[k]) + '</textarea>' : ''}</div>`;
-  openDlg(c.id ? 'Modifier le client' : 'Nouveau client', `<div class="grid">${f('name', 'Nom *')}${f('company', 'Société (facultatif)')}${f('email', 'Email')}${f('phone', 'Téléphone')}${f('address', 'Adresse de facturation', 'full', 'textarea')}${f('notes', 'Notes', 'full', 'textarea')}</div>`,
+  openDlg(c.id ? 'Modifier le client' : 'Nouveau client', `
+    <div class="sec" style="margin-top:0">Annuaire des entreprises</div>
+    <div style="display:flex;gap:8px"><input id="c_find" placeholder="SIRET, SIREN ou nom de l'entreprise"><button class="btn ghost" id="c_go" type="button">Rechercher</button></div>
+    <div id="c_res" style="margin:8px 0 14px"></div>
+    <div class="grid">${f('name', 'Nom du contact *')}${f('company', 'Raison sociale (nom facturé)')}${f('siret', 'SIRET')}${f('email', 'Email')}${f('phone', 'Téléphone')}${f('address', 'Adresse de facturation', 'full', 'textarea')}${f('notes', 'Notes', 'full', 'textarea')}</div>`,
     `${c.id ? '<button class="btn danger" id="c_del">Supprimer</button>' : ''}<button class="btn" id="c_ok">Enregistrer</button>`);
+  const find = () => run(async () => {
+    const q = $('#c_find').value.trim(); if (!q) return;
+    $('#c_res').innerHTML = '<div class="mut">Recherche…</div>';
+    const d = await api('company_search', undefined, '&q=' + encodeURIComponent(q));
+    window._cr = d.results;
+    $('#c_res').innerHTML = d.results.length ? d.results.map((r, i) => `<div class="card" style="padding:8px 10px;margin-bottom:6px;cursor:pointer;overflow:visible" data-r="${i}">
+      <b>${e(r.name)}</b> ${r.active ? '' : '<span class="tag bad">Cessée</span>'}<div class="mut">SIRET ${e(r.siret)} · ${e(r.address)}</div></div>`).join('') : '<div class="mut">Aucun résultat.</div>';
+    document.querySelectorAll('[data-r]').forEach(el => el.onclick = () => {
+      const r = window._cr[el.dataset.r];
+      $('#c_company').value = r.name; $('#c_siret').value = r.siret; $('#c_address').value = r.address;
+      if (!$('#c_name').value) $('#c_name').value = r.name;
+      $('#c_res').innerHTML = `<span class="tag ok">Rempli depuis l'annuaire : ${e(r.name)}</span>`;
+    });
+  });
+  $('#c_go').onclick = find;
+  $('#c_find').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); find(); } };
   $('#c_ok').onclick = () => run(async () => {
-    const body = { id: c.id }; ['name', 'company', 'email', 'phone', 'address', 'notes'].forEach(k => body[k] = $('#c_' + k).value);
+    const body = { id: c.id }; ['name', 'company', 'siret', 'email', 'phone', 'address', 'notes'].forEach(k => body[k] = $('#c_' + k).value);
     await api('client_save', body); $('#dlg').close(); go('clients'); toast('Client enregistré');
   });
   if (c.id) $('#c_del').onclick = () => confirm('Supprimer ce client ?') && run(async () => { await api('client_delete', { id: c.id }); $('#dlg').close(); go('clients'); });
