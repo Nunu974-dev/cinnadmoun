@@ -343,3 +343,66 @@ function merchant_email_html(array $d): string {
     . '<div style="background:#F5F1E8;padding:16px;border-radius:8px;margin-top:22px;">' . recap_html($order, $deposit) . '</div>'
     . '<p style="font-size:11px;color:#6D4C41;margin-top:18px;">Session Stripe : ' . esc($d['sessionId']) . (!empty($d['source']) ? ' · détail : ' . esc($d['source']) : '') . '</p></div></div></body></html>';
 }
+
+// ---------- Stockage JSON verrouillé (panneau admin : clients, documents, réglages) ----------
+function data_dir(): string {
+    $d = __DIR__ . '/data';
+    if (!is_dir($d)) { @mkdir($d, 0755, true); @file_put_contents($d . '/.htaccess', "Require all denied\n"); }
+    return $d;
+}
+
+function store_read(string $name, array $default = []): array {
+    $f = data_dir() . "/$name.json";
+    if (!is_file($f)) return $default;
+    $d = json_decode((string)file_get_contents($f), true);
+    return is_array($d) ? $d : $default;
+}
+
+// Lit, modifie via $fn(array): array, puis réécrit, le tout sous verrou exclusif.
+function store_update(string $name, callable $fn, array $default = []): array {
+    $fh = fopen(data_dir() . "/$name.json", 'c+');
+    if (!$fh) throw new RuntimeException("Écriture impossible : api/data/$name.json");
+    flock($fh, LOCK_EX);
+    $d = json_decode((string)stream_get_contents($fh), true);
+    $new = $fn(is_array($d) ? $d : $default);
+    ftruncate($fh, 0); rewind($fh);
+    fwrite($fh, json_encode($new, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+    fflush($fh); flock($fh, LOCK_UN); fclose($fh);
+    return $new;
+}
+
+function order_write(string $id, array $data): bool {
+    if (!preg_match('/^[a-f0-9]{16}$/', $id)) return false;
+    return @file_put_contents(order_dir() . "/$id.json", json_encode($data, JSON_UNESCAPED_UNICODE), LOCK_EX) !== false;
+}
+
+function order_mark_paid(string $id, string $sessionId, float $deposit): void {
+    $o = order_load($id);
+    if (!$o || !empty($o['paid'])) return;
+    $o['paid'] = true;
+    $o['paidAt'] = date('c');
+    $o['sessionId'] = $sessionId;
+    $o['depositPaid'] = $deposit;
+    order_write($id, $o);
+}
+
+// Crée le client s'il n'existe pas (clé : email), sinon complète ses champs vides. Retourne son id.
+function client_upsert_from_order(string $email, array $ci, string $name): string {
+    $email = mb_strtolower(trim($email));
+    $found = '';
+    store_update('clients', function (array $list) use ($email, $ci, $name, &$found) {
+        foreach ($list as &$c) {
+            if (mb_strtolower($c['email'] ?? '') === $email) {
+                $found = $c['id'];
+                foreach (['phone' => 'phone', 'address' => 'address'] as $k => $src) if (empty($c[$k]) && !empty($ci[$src])) $c[$k] = $ci[$src];
+                return $list;
+            }
+        }
+        unset($c);
+        $found = bin2hex(random_bytes(4));
+        $list[] = ['id' => $found, 'name' => $name ?: $email, 'company' => '', 'email' => $email, 'phone' => $ci['phone'] ?? '',
+                   'address' => $ci['address'] ?? '', 'notes' => '', 'created' => date('c')];
+        return $list;
+    });
+    return $found;
+}

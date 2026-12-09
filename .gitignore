@@ -14,3 +14,8 @@ backend/package-lock.json
 # Fichiers de backup
 *.bak
 *~
+
+# Données du panneau admin (clients, devis, factures, commandes)
+api/data/
+api/orders/
+api/logs/

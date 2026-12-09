@@ -1,0 +1,443 @@
+<?php
+// API du panneau admin : commandes, clients, devis, factures, réglages.
+// Authentification par session + jeton CSRF. Données dans api/orders/ et api/data/ (inaccessibles depuis le web).
+require __DIR__ . '/lib.php';
+date_default_timezone_set('Indian/Reunion');
+
+header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex, nofollow');
+
+$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+session_name('cm_admin');
+session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Strict']);
+session_start();
+
+$action = $_GET['action'] ?? '';
+$isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+$body   = $isPost ? (json_decode(file_get_contents('php://input'), true) ?: []) : [];
+
+const ORDER_STATUSES = ['nouvelle' => 'Nouvelle', 'preparation' => 'En préparation', 'prete' => 'Prête', 'livree' => 'Livrée', 'annulee' => 'Annulée'];
+const QUOTE_STATUSES = ['brouillon', 'envoye', 'accepte', 'refuse'];
+const INVOICE_STATUSES = ['emise', 'payee', 'annulee'];
+
+// ---------- Connexion ----------
+function login_throttle_key(): string { return hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|admin'); }
+
+if ($action === 'login') {
+    if (!$isPost) json_out(405, ['error' => 'Méthode non autorisée']);
+    $key = login_throttle_key();
+    $att = store_read('login')[$key] ?? ['n' => 0, 't' => 0];
+    if ($att['n'] >= 5 && time() - $att['t'] < 900) json_out(429, ['error' => 'Trop de tentatives. Réessayez dans 15 minutes.']);
+    $hash = cfg()['admin_password_hash'] ?? '';
+    $ok = $hash && password_verify((string)($body['password'] ?? ''), $hash);
+    store_update('login', function (array $all) use ($key, $ok, $att) {
+        foreach ($all as $k => $v) if (time() - ($v['t'] ?? 0) > 900) unset($all[$k]);
+        if ($ok) unset($all[$key]); else $all[$key] = ['n' => (time() - $att['t'] < 900 ? $att['n'] : 0) + 1, 't' => time()];
+        return $all;
+    });
+    if (!$ok) { app_log('ADMIN connexion refusée'); json_out(401, ['error' => 'Mot de passe incorrect']); }
+    session_regenerate_id(true);
+    $_SESSION['auth'] = true;
+    $_SESSION['csrf'] = bin2hex(random_bytes(16));
+    app_log('ADMIN connexion réussie');
+    json_out(200, ['ok' => true, 'csrf' => $_SESSION['csrf']]);
+}
+
+if ($action === 'me') {
+    if (empty($_SESSION['auth'])) json_out(200, ['auth' => false]);
+    json_out(200, ['auth' => true, 'csrf' => $_SESSION['csrf']]);
+}
+
+if (empty($_SESSION['auth'])) json_out(401, ['error' => 'Non connecté']);
+if ($isPost && !hash_equals($_SESSION['csrf'] ?? '', $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) json_out(403, ['error' => 'Session expirée, rechargez la page']);
+
+// ---------- Utilitaires ----------
+function valid_id(string $id, int $len): bool { return (bool)preg_match('/^[a-f0-9]{' . $len . '}$/', $id); }
+function cents($v): int { return (int)round((float)str_replace(',', '.', (string)$v) * 100); }
+
+function settings(): array {
+    return array_merge([
+        'business_name' => "Cinnad'moun", 'legal_name' => '', 'address' => '', 'siret' => '',
+        'phone' => '+262 692 37 72 43', 'email' => 'contact@cinnadmoun.re',
+        'vat_rate' => 0, 'vat_mention' => 'TVA non applicable, art. 293 B du CGI',
+        'iban' => '', 'bic' => '',
+        'quote_validity_days' => 30, 'payment_terms' => 'Paiement à réception de facture',
+        'footer' => '',
+    ], store_read('settings'));
+}
+
+// Recalcule les totaux côté serveur (en centimes) : on ne fait jamais confiance au navigateur.
+function doc_totals(array $d, array $s): array {
+    $sum = 0; $lines = [];
+    foreach ($d['lines'] as $l) {
+        $t = (int)round((float)$l['qty'] * cents($l['price']));
+        $sum += $t;
+        $lines[] = ['label' => $l['label'], 'qty' => (float)$l['qty'], 'price' => cents($l['price']) / 100, 'total' => $t / 100];
+    }
+    $discount = min(max(0, cents($d['discount'] ?? 0)), $sum);
+    $total = $sum - $discount;
+    $paid = min(max(0, cents($d['deposit_paid'] ?? 0)), $total);
+    $rate = (float)$s['vat_rate'];
+    $ht = $rate > 0 ? (int)round($total / (1 + $rate / 100)) : $total;
+    return ['lines' => $lines, 'subtotal' => $sum / 100, 'discount' => $discount / 100, 'total' => $total / 100,
+            'deposit_paid' => $paid / 100, 'due' => ($total - $paid) / 100, 'ht' => $ht / 100, 'vat' => ($total - $ht) / 100];
+}
+
+function clean_lines($lines): array {
+    $out = [];
+    foreach ((array)$lines as $l) {
+        $label = trim((string)($l['label'] ?? ''));
+        $qty = (float)str_replace(',', '.', (string)($l['qty'] ?? 0));
+        if ($label === '' && $qty == 0) continue;
+        if ($label === '') json_out(400, ['error' => 'Une ligne n\'a pas de désignation']);
+        if ($qty <= 0) json_out(400, ['error' => "Quantité invalide pour « $label »"]);
+        $price = cents($l['price'] ?? 0);
+        if ($price < 0) json_out(400, ['error' => "Prix négatif pour « $label » (utilisez la remise)"]);
+        $out[] = ['label' => mb_substr($label, 0, 300), 'qty' => $qty, 'price' => $price / 100];
+    }
+    if (!$out) json_out(400, ['error' => 'Ajoutez au moins une ligne']);
+    return $out;
+}
+
+function find_client(string $id): ?array {
+    foreach (store_read('clients') as $c) if (($c['id'] ?? '') === $id) return $c;
+    return null;
+}
+
+function find_doc(string $id): ?array {
+    foreach (store_read('documents') as $d) if (($d['id'] ?? '') === $id) return $d;
+    return null;
+}
+
+function next_number(string $type): string {
+    $year = date('Y'); $n = 0;
+    store_update('counters', function (array $c) use ($type, $year, &$n) {
+        $k = "$type:$year"; $c[$k] = ($c[$k] ?? 0) + 1; $n = $c[$k]; return $c;
+    });
+    return ($type === 'invoice' ? 'FAC' : 'DEV') . "-$year-" . str_pad((string)$n, 3, '0', STR_PAD_LEFT);
+}
+
+function order_summary(string $id, array $o): array {
+    $ci = $o['customerInfo'] ?? []; $ord = $o['orderDetails'] ?? [];
+    $adm = $o['admin'] ?? [];
+    $total = (float)($ord['total'] ?? 0);
+    $deposit = (float)($o['depositPaid'] ?? ($ord['deposit'] ?? 0));
+    return [
+        'id' => $id, 'created' => $o['created'] ?? '', 'paid' => $o['paid'] ?? null, 'paidAt' => $o['paidAt'] ?? '',
+        'name' => trim(($ci['firstName'] ?? '') . ' ' . ($ci['lastName'] ?? '')), 'email' => $ci['email'] ?? '', 'phone' => $ci['phone'] ?? '',
+        'zone' => $ci['zone'] ?? '', 'pickupPoint' => $ci['pickupPoint'] ?? '', 'deliveryDate' => $ci['deliveryDate'] ?? '', 'message' => $ci['message'] ?? '',
+        'products' => $ord['products'] ?? [], 'deliveryFee' => (float)($ord['deliveryFee'] ?? 0),
+        'total' => $total, 'deposit' => $deposit, 'balance' => max(0, round($total - $deposit, 2)),
+        'status' => $adm['status'] ?? 'nouvelle', 'balancePaid' => !empty($adm['balancePaid']), 'notes' => $adm['notes'] ?? '',
+        'tally' => production_tally($ord),
+    ];
+}
+
+function all_orders(): array {
+    $out = [];
+    foreach (glob(order_dir() . '/*.json') ?: [] as $f) {
+        $id = basename($f, '.json');
+        if (!valid_id($id, 16)) continue;
+        $o = order_load($id);
+        if ($o && !empty($o['orderDetails']['products'])) $out[] = order_summary($id, $o);
+    }
+    usort($out, fn($a, $b) => strcmp($b['created'], $a['created']));
+    return $out;
+}
+
+// ---------- Rendu d'un devis / facture (HTML autonome, imprimable en PDF) ----------
+function doc_html(array $d, bool $email = false): string {
+    $s = settings(); $t = doc_totals($d, $s);
+    $isInv = $d['type'] === 'invoice';
+    $title = $isInv ? 'FACTURE' : 'DEVIS';
+    $c = $d['client'] ?? [];
+    $rows = '';
+    foreach ($t['lines'] as $l) {
+        $qty = rtrim(rtrim(number_format($l['qty'], 2, ',', ''), '0'), ',');
+        $rows .= '<tr><td>' . nl2br(esc($l['label'])) . '</td><td class="r">' . esc($qty) . '</td><td class="r">' . eur($l['price']) . '</td><td class="r">' . eur($l['total']) . '</td></tr>';
+    }
+    $tot = '<tr><td>Sous-total</td><td class="r">' . eur($t['subtotal']) . '</td></tr>';
+    if ($t['discount'] > 0) $tot .= '<tr><td>Remise</td><td class="r">− ' . eur($t['discount']) . '</td></tr>';
+    if ((float)$s['vat_rate'] > 0) $tot .= '<tr><td>Total HT</td><td class="r">' . eur($t['ht']) . '</td></tr><tr><td>TVA ' . esc(rtrim(rtrim(number_format((float)$s['vat_rate'], 2, ',', ''), '0'), ',')) . ' %</td><td class="r">' . eur($t['vat']) . '</td></tr>';
+    $tot .= '<tr class="grand"><td>Total TTC</td><td class="r">' . eur($t['total']) . '</td></tr>';
+    if ($t['deposit_paid'] > 0) $tot .= '<tr><td>Acompte déjà réglé</td><td class="r">− ' . eur($t['deposit_paid']) . '</td></tr><tr class="grand"><td>' . ($isInv ? 'Reste à payer' : 'Reste à régler') . '</td><td class="r">' . eur($t['due']) . '</td></tr>';
+
+    $seller = '<strong>' . esc($s['legal_name'] ?: $s['business_name']) . '</strong>';
+    if ($s['legal_name'] && $s['legal_name'] !== $s['business_name']) $seller .= '<br>' . esc($s['business_name']);
+    if ($s['address']) $seller .= '<br>' . nl2br(esc($s['address']));
+    if ($s['siret']) $seller .= '<br>SIRET : ' . esc($s['siret']);
+    $seller .= '<br>' . esc($s['phone']) . ' · ' . esc($s['email']);
+
+    $buyer = '<strong>' . esc($c['name'] ?? '') . '</strong>';
+    if (!empty($c['company'])) $buyer .= '<br>' . esc($c['company']);
+    if (!empty($c['address'])) $buyer .= '<br>' . nl2br(esc($c['address']));
+    if (!empty($c['email'])) $buyer .= '<br>' . esc($c['email']);
+    if (!empty($c['phone'])) $buyer .= '<br>' . esc($c['phone']);
+
+    $meta = '<div><span>Date</span> ' . esc(fr_date($d['date'], true)) . '</div>';
+    if ($isInv && !empty($d['due_date'])) $meta .= '<div><span>Échéance</span> ' . esc(fr_date($d['due_date'], true)) . '</div>';
+    if (!$isInv && !empty($d['valid_until'])) $meta .= '<div><span>Valable jusqu\'au</span> ' . esc(fr_date($d['valid_until'], true)) . '</div>';
+    if (!empty($d['ref_number'])) $meta .= '<div><span>Réf.</span> ' . esc($d['ref_number']) . '</div>';
+
+    $foot = '';
+    if ((float)$s['vat_rate'] <= 0 && $s['vat_mention']) $foot .= '<p>' . esc($s['vat_mention']) . '</p>';
+    if (!empty($d['notes'])) $foot .= '<p>' . nl2br(esc($d['notes'])) . '</p>';
+    if ($isInv) {
+        if ($s['payment_terms']) $foot .= '<p><strong>Conditions de paiement :</strong> ' . esc($s['payment_terms']) . '</p>';
+        if ($s['iban']) $foot .= '<p><strong>Virement :</strong> IBAN ' . esc($s['iban']) . ($s['bic'] ? ' · BIC ' . esc($s['bic']) : '') . '</p>';
+    } else {
+        $foot .= '<div class="sign"><p>Bon pour accord — date et signature du client :</p></div>';
+    }
+    if ($s['footer']) $foot .= '<p class="small">' . nl2br(esc($s['footer'])) . '</p>';
+
+    $css = 'body{font-family:Helvetica,Arial,sans-serif;color:#2C2C2C;margin:0;background:#f4f1ea}.page{max-width:780px;margin:0 auto;background:#fff;padding:40px 44px}'
+        . 'table{width:100%;border-collapse:collapse}.head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:30px;letter-spacing:3px;color:#6B4E2B}'
+        . '.num{font-size:15px;margin-top:4px}.meta div{font-size:13px;margin-top:3px}.meta span{color:#777;display:inline-block;min-width:110px}'
+        . '.parties{display:flex;gap:30px;margin:28px 0;font-size:13px;line-height:1.55}.parties>div{flex:1}.parties h4{margin:0 0 6px;color:#8B6F47;font-size:11px;letter-spacing:1.5px;text-transform:uppercase}'
+        . '.lines th{background:#F5F1E8;text-align:left;font-size:12px;padding:8px;color:#6B4E2B}.lines td{padding:9px 8px;border-bottom:1px solid #eee;font-size:13px;vertical-align:top}.r{text-align:right}.lines th.r{text-align:right}'
+        . '.tot{width:300px;margin:18px 0 0 auto;font-size:13px}.tot td{padding:5px 8px}.tot .grand td{font-weight:bold;font-size:15px;border-top:2px solid #6B4E2B}'
+        . '.foot{margin-top:30px;font-size:12px;line-height:1.6;color:#444}.small{color:#888;font-size:11px}.sign{margin-top:26px;border:1px dashed #bbb;height:90px;padding:8px}'
+        . '.bar{max-width:780px;margin:0 auto;padding:12px 0;text-align:right}.bar button{background:#6B4E2B;color:#fff;border:0;padding:10px 18px;border-radius:6px;font-size:14px;cursor:pointer}'
+        . '@media print{body{background:#fff}.bar{display:none}.page{padding:0;max-width:none}}';
+
+    $doc = '<div class="page"><div class="head"><div><h1>' . $title . '</h1><div class="num">N° ' . esc($d['number']) . '</div></div><div class="meta">' . $meta . '</div></div>'
+        . '<div class="parties"><div><h4>Émetteur</h4>' . $seller . '</div><div><h4>Client</h4>' . $buyer . '</div></div>'
+        . '<table class="lines"><thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit.</th><th class="r">Total</th></tr></thead><tbody>' . $rows . '</tbody></table>'
+        . '<table class="tot">' . $tot . '</table><div class="foot">' . $foot . '</div></div>';
+
+    if ($email) return '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>' . $css . '</style></head><body>' . $doc . '</body></html>';
+    return '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>'
+        . esc($d['number']) . '</title><style>' . $css . '</style></head><body><div class="bar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div>' . $doc . '</body></html>';
+}
+
+// ---------- Actions ----------
+try {
+switch ($action) {
+
+case 'logout':
+    $_SESSION = []; session_destroy();
+    json_out(200, ['ok' => true]);
+
+// ----- Commandes -----
+case 'orders':
+    json_out(200, ['orders' => all_orders(), 'statuses' => ORDER_STATUSES]);
+
+case 'order_update':
+    $id = (string)($body['id'] ?? '');
+    $o = order_load($id);
+    if (!$o) json_out(404, ['error' => 'Commande introuvable']);
+    $adm = $o['admin'] ?? [];
+    if (isset($body['status'])) {
+        if (!isset(ORDER_STATUSES[$body['status']])) json_out(400, ['error' => 'Statut invalide']);
+        $adm['status'] = $body['status'];
+    }
+    if (isset($body['balancePaid'])) $adm['balancePaid'] = (bool)$body['balancePaid'];
+    if (isset($body['notes'])) $adm['notes'] = mb_substr((string)$body['notes'], 0, 2000);
+    $o['admin'] = $adm;
+    if (!order_write($id, $o)) json_out(500, ['error' => 'Écriture impossible (droits sur api/orders ?)']);
+    json_out(200, ['order' => order_summary($id, $o)]);
+
+// Rattrape les commandes payées avant la mise en place du panneau en interrogeant Stripe
+case 'orders_sync':
+    $count = 0; $after = '';
+    for ($page = 0; $page < 10; $page++) {
+        $res = stripe_request('GET', '/checkout/sessions?limit=100' . ($after ? '&starting_after=' . urlencode($after) : ''));
+        foreach ($res['data'] ?? [] as $sess) {
+            $after = $sess['id'];
+            $oid = $sess['metadata']['order_id'] ?? '';
+            if (($sess['payment_status'] ?? '') !== 'paid' || !$oid) continue;
+            $o = order_load($oid);
+            if (!$o || !empty($o['paid'])) continue;
+            order_mark_paid($oid, $sess['id'], ($sess['amount_total'] ?? 0) / 100);
+            $count++;
+        }
+        if (empty($res['has_more'])) break;
+    }
+    json_out(200, ['updated' => $count]);
+
+// ----- Clients -----
+case 'clients':
+    $list = store_read('clients');
+    usort($list, fn($a, $b) => strcasecmp($a['name'] ?? '', $b['name'] ?? ''));
+    json_out(200, ['clients' => $list]);
+
+case 'client_save':
+    $name = trim((string)($body['name'] ?? ''));
+    if ($name === '') json_out(400, ['error' => 'Le nom est obligatoire']);
+    $email = trim((string)($body['email'] ?? ''));
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) json_out(400, ['error' => 'Email invalide']);
+    $id = (string)($body['id'] ?? ''); $saved = null; $dup = false;
+    store_update('clients', function (array $list) use ($body, $name, $email, $id, &$saved, &$dup) {
+        $rec = ['name' => $name, 'company' => trim((string)($body['company'] ?? '')), 'email' => $email, 'phone' => trim((string)($body['phone'] ?? '')),
+                'address' => trim((string)($body['address'] ?? '')), 'notes' => trim((string)($body['notes'] ?? ''))];
+        foreach ($list as $c) if ($email !== '' && ($c['id'] ?? '') !== $id && mb_strtolower($c['email'] ?? '') === mb_strtolower($email)) { $dup = true; return $list; }
+        if ($id !== '') {
+            foreach ($list as &$c) if (($c['id'] ?? '') === $id) { $c = array_merge($c, $rec); $saved = $c; }
+            unset($c);
+        }
+        if (!$saved) { $saved = ['id' => bin2hex(random_bytes(4)), 'created' => date('c')] + $rec; $list[] = $saved; }
+        return $list;
+    });
+    if ($dup) json_out(409, ['error' => 'Un client avec cet email existe déjà']);
+    json_out(200, ['client' => $saved]);
+
+case 'client_delete':
+    $id = (string)($body['id'] ?? '');
+    foreach (store_read('documents') as $d) if (($d['client_id'] ?? '') === $id) json_out(409, ['error' => 'Ce client a des devis/factures : suppression impossible']);
+    store_update('clients', fn(array $l) => array_values(array_filter($l, fn($c) => ($c['id'] ?? '') !== $id)));
+    json_out(200, ['ok' => true]);
+
+// Crée les clients à partir des commandes payées
+case 'clients_import':
+    $n0 = count(store_read('clients'));
+    foreach (all_orders() as $o) if ($o['paid'] && $o['email']) client_upsert_from_order($o['email'], ['phone' => $o['phone']], $o['name']);
+    json_out(200, ['added' => count(store_read('clients')) - $n0]);
+
+// ----- Devis & factures -----
+case 'docs':
+    $list = store_read('documents');
+    $s = settings();
+    foreach ($list as &$d) { $d['totals'] = doc_totals($d, $s); }
+    unset($d);
+    usort($list, fn($a, $b) => strcmp($b['created'] ?? '', $a['created'] ?? ''));
+    json_out(200, ['docs' => $list, 'settings' => $s]);
+
+// Pré-remplit un brouillon depuis une commande en ligne (et crée le client si besoin)
+case 'doc_prefill':
+    $oid = (string)($_GET['order_id'] ?? '');
+    $o = order_load($oid);
+    if (!$o) json_out(404, ['error' => 'Commande introuvable']);
+    $sum = order_summary($oid, $o);
+    $cid = $sum['email'] ? client_upsert_from_order($sum['email'], $o['customerInfo'] ?? [], $sum['name']) : '';
+    $lines = [];
+    foreach ($sum['products'] as $p) {
+        $label = trim(($p['name'] ?? '') . ' ' . item_label($p));
+        if (!empty($p['composition'])) $label .= "\n" . str_replace('|', ' / ', $p['composition']);
+        $lines[] = ['label' => $label, 'qty' => (int)($p['quantity'] ?? 1), 'price' => (float)($p['unitPrice'] ?? 0)];
+    }
+    if ($sum['deliveryFee'] > 0) $lines[] = ['label' => 'Frais de livraison', 'qty' => 1, 'price' => $sum['deliveryFee']];
+    json_out(200, ['draft' => ['client_id' => $cid, 'lines' => $lines, 'order_id' => $oid,
+        'deposit_paid' => !empty($o['paid']) ? $sum['deposit'] : 0,
+        'notes' => $sum['deliveryDate'] ? 'Commande en ligne — retrait le ' . fr_date($sum['deliveryDate']) . ($sum['pickupPoint'] ? ' (' . $sum['pickupPoint'] . ')' : '') : 'Commande en ligne']]);
+
+case 'doc_save':
+    $s = settings();
+    $type = ($body['type'] ?? '') === 'invoice' ? 'invoice' : 'quote';
+    $client = find_client((string)($body['client_id'] ?? ''));
+    if (!$client) json_out(400, ['error' => 'Choisissez un client du répertoire']);
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['date'] ?? '')) ? $body['date'] : date('Y-m-d');
+    $lines = clean_lines($body['lines'] ?? []);
+    $extra = $type === 'invoice'
+        ? ['due_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['due_date'] ?? '')) ? $body['due_date'] : $date]
+        : ['valid_until' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['valid_until'] ?? '')) ? $body['valid_until'] : date('Y-m-d', strtotime($date . ' +' . (int)$s['quote_validity_days'] . ' days'))];
+    $fields = ['client_id' => $client['id'], 'client' => ['name' => $client['name'], 'company' => $client['company'] ?? '', 'email' => $client['email'] ?? '', 'phone' => $client['phone'] ?? '', 'address' => $client['address'] ?? ''],
+               'date' => $date, 'lines' => $lines, 'discount' => cents($body['discount'] ?? 0) / 100, 'deposit_paid' => cents($body['deposit_paid'] ?? 0) / 100,
+               'notes' => mb_substr((string)($body['notes'] ?? ''), 0, 2000), 'order_id' => valid_id((string)($body['order_id'] ?? ''), 16) ? $body['order_id'] : ''] + $extra;
+
+    $id = (string)($body['id'] ?? ''); $saved = null; $err = null;
+    if ($id !== '') {
+        store_update('documents', function (array $list) use ($id, $fields, &$saved, &$err) {
+            foreach ($list as &$d) if (($d['id'] ?? '') === $id) {
+                if ($d['type'] === 'invoice') { $err = 'Une facture émise ne peut plus être modifiée (passez-la en « annulée » et créez-en une nouvelle)'; return $list; }
+                if (!empty($d['converted_to'])) { $err = 'Ce devis a déjà été transformé en facture'; return $list; }
+                $d = array_merge($d, $fields, ['updated' => date('c')]); $saved = $d;
+            }
+            return $list;
+        });
+        if ($err) json_out(409, ['error' => $err]);
+        if (!$saved) json_out(404, ['error' => 'Document introuvable']);
+    } else {
+        $number = next_number($type);
+        $saved = ['id' => bin2hex(random_bytes(8)), 'type' => $type, 'number' => $number, 'status' => $type === 'invoice' ? 'emise' : 'brouillon', 'created' => date('c')] + $fields;
+        store_update('documents', function (array $list) use ($saved) { $list[] = $saved; return $list; });
+    }
+    $saved['totals'] = doc_totals($saved, $s);
+    json_out(200, ['doc' => $saved]);
+
+case 'doc_status':
+    $id = (string)($body['id'] ?? ''); $st = (string)($body['status'] ?? ''); $err = null; $saved = null;
+    store_update('documents', function (array $list) use ($id, $st, &$err, &$saved) {
+        foreach ($list as &$d) if (($d['id'] ?? '') === $id) {
+            $allowed = $d['type'] === 'invoice' ? INVOICE_STATUSES : QUOTE_STATUSES;
+            if (!in_array($st, $allowed, true)) { $err = 'Statut invalide'; return $list; }
+            $d['status'] = $st; $d['updated'] = date('c');
+            if ($st === 'payee') $d['paid_at'] = date('Y-m-d');
+            $saved = $d;
+        }
+        return $list;
+    });
+    if ($err) json_out(400, ['error' => $err]);
+    if (!$saved) json_out(404, ['error' => 'Document introuvable']);
+    json_out(200, ['doc' => $saved]);
+
+case 'doc_delete':
+    $id = (string)($body['id'] ?? ''); $err = null;
+    store_update('documents', function (array $list) use ($id, &$err) {
+        foreach ($list as $d) if (($d['id'] ?? '') === $id) {
+            if ($d['type'] === 'invoice') { $err = 'Une facture ne peut pas être supprimée (obligation de numérotation continue). Passez-la en « annulée ».'; return $list; }
+            if (!empty($d['converted_to'])) { $err = 'Ce devis est lié à une facture'; return $list; }
+        }
+        return array_values(array_filter($list, fn($d) => ($d['id'] ?? '') !== $id));
+    });
+    if ($err) json_out(409, ['error' => $err]);
+    json_out(200, ['ok' => true]);
+
+// Transforme un devis en facture (reprend les lignes, la remise et l'acompte)
+case 'doc_convert':
+    $id = (string)($body['id'] ?? '');
+    $q = find_doc($id);
+    if (!$q || $q['type'] !== 'quote') json_out(404, ['error' => 'Devis introuvable']);
+    if (!empty($q['converted_to'])) json_out(409, ['error' => 'Ce devis a déjà été transformé en facture']);
+    $s = settings(); $today = date('Y-m-d');
+    $inv = ['id' => bin2hex(random_bytes(8)), 'type' => 'invoice', 'number' => next_number('invoice'), 'status' => 'emise', 'created' => date('c'),
+            'client_id' => $q['client_id'], 'client' => $q['client'], 'date' => $today, 'due_date' => $today, 'lines' => $q['lines'],
+            'discount' => $q['discount'] ?? 0, 'deposit_paid' => $q['deposit_paid'] ?? 0, 'notes' => $q['notes'] ?? '', 'order_id' => $q['order_id'] ?? '', 'from_quote' => $q['number'], 'ref_number' => $q['number']];
+    store_update('documents', function (array $list) use ($id, $inv) {
+        foreach ($list as &$d) if (($d['id'] ?? '') === $id) { $d['converted_to'] = $inv['number']; $d['status'] = 'accepte'; }
+        $list[] = $inv; return $list;
+    });
+    $inv['totals'] = doc_totals($inv, $s);
+    json_out(200, ['doc' => $inv]);
+
+case 'doc_view':
+    $d = find_doc((string)($_GET['id'] ?? ''));
+    if (!$d) { http_response_code(404); exit('Document introuvable'); }
+    header('Content-Type: text/html; charset=utf-8');
+    echo doc_html($d);
+    exit;
+
+case 'doc_send':
+    $d = find_doc((string)($body['id'] ?? ''));
+    if (!$d) json_out(404, ['error' => 'Document introuvable']);
+    $to = trim((string)($body['to'] ?? ($d['client']['email'] ?? '')));
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) json_out(400, ['error' => 'Adresse email invalide ou manquante sur la fiche client']);
+    $label = $d['type'] === 'invoice' ? 'Facture' : 'Devis';
+    $msg = trim((string)($body['message'] ?? ''));
+    $html = doc_html($d, true);
+    if ($msg !== '') $html = str_replace('<div class="page">', '<div class="page"><p style="font-size:14px;line-height:1.6;margin:0 0 24px">' . nl2br(esc($msg)) . '</p>', $html);
+    if (!send_mail($to, "$label {$d['number']} - " . settings()['business_name'], $html)) json_out(502, ['error' => 'Envoi impossible (voir api/logs/app.log)']);
+    app_log("ADMIN {$d['number']} envoyé à $to");
+    store_update('documents', function (array $list) use ($d) {
+        foreach ($list as &$x) if ($x['id'] === $d['id']) { $x['sent_at'] = date('c'); if ($x['type'] === 'quote' && $x['status'] === 'brouillon') $x['status'] = 'envoye'; }
+        return $list;
+    });
+    json_out(200, ['ok' => true]);
+
+// ----- Réglages -----
+case 'settings':
+    json_out(200, ['settings' => settings()]);
+
+case 'settings_save':
+    $cur = settings(); $new = $cur;
+    foreach (array_keys($cur) as $k) if (array_key_exists($k, $body)) $new[$k] = in_array($k, ['vat_rate', 'quote_validity_days'], true) ? (float)str_replace(',', '.', (string)$body[$k]) : trim((string)$body[$k]);
+    if ($new['vat_rate'] < 0 || $new['vat_rate'] > 100) json_out(400, ['error' => 'Taux de TVA invalide']);
+    store_update('settings', fn() => $new);
+    json_out(200, ['settings' => $new]);
+
+default:
+    json_out(404, ['error' => 'Action inconnue']);
+}
+} catch (Throwable $e) {
+    app_log('ADMIN ERREUR ' . $action . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+    json_out(500, ['error' => 'Erreur serveur : ' . $e->getMessage()]);
+}

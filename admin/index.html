@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin · Cinnad'moun</title>
+<style>
+:root{--brand:#6B4E2B;--brand2:#8B6F47;--gold:#D4AF37;--cream:#F5F1E8;--bg:#FAF8F5;--text:#2C2C2C;--muted:#777;--line:#e6dfd2;--ok:#2E7D32;--warn:#E65100;--bad:#C62828}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+button,input,select,textarea{font:inherit}
+[hidden]{display:none!important}
+header{background:var(--brand);color:#fff;display:flex;align-items:center;gap:20px;padding:0 20px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;padding:14px 0;font-weight:600;letter-spacing:.5px}
+nav{display:flex;gap:2px;flex:1;flex-wrap:wrap}
+nav button{background:none;border:0;color:#e9dcc8;padding:16px 14px;cursor:pointer;border-bottom:3px solid transparent}
+nav button.on{color:#fff;border-bottom-color:var(--gold)}
+.link{background:none;border:0;color:#e9dcc8;cursor:pointer;text-decoration:underline}
+main{max-width:1180px;margin:0 auto;padding:22px 16px 60px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.bar .sp{flex:1}
+input,select,textarea{border:1px solid #d6cdbb;border-radius:6px;padding:8px 10px;background:#fff;color:var(--text);width:100%}
+.bar input,.bar select{width:auto}
+textarea{resize:vertical;min-height:64px}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--brand2)}
+.btn.ghost{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+.btn.ghost:hover{background:var(--cream)}
+.btn.danger{background:#fff;color:var(--bad);border:1px solid var(--bad)}
+.btn.sm{padding:5px 9px;font-size:12px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:auto}
+table{width:100%;border-collapse:collapse}
+th{background:var(--cream);color:var(--brand);text-align:left;font-size:12px;padding:10px;white-space:nowrap}
+td{padding:10px;border-top:1px solid #f0ebe0;vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover td{background:#fcfaf5}
+.r{text-align:right}.mut{color:var(--muted);font-size:12px}
+.tag{display:inline-block;padding:3px 9px;border-radius:20px;font-size:12px;background:#eee;white-space:nowrap}
+.tag.ok{background:#E8F5E9;color:var(--ok)}.tag.warn{background:#FFF3E0;color:var(--warn)}.tag.bad{background:#FFEBEE;color:var(--bad)}.tag.info{background:#E3F2FD;color:#0D47A1}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px}
+.stat b{display:block;font-size:22px;color:var(--brand);margin-top:4px}
+dialog{border:0;border-radius:12px;padding:0;width:min(760px,96vw);max-height:92vh;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--cream)}
+.dh h2{margin:0;font-size:17px;color:var(--brand)}
+.db{padding:18px 20px;overflow:auto;max-height:calc(92vh - 130px)}
+.df{padding:14px 20px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.x{background:none;border:0;font-size:22px;cursor:pointer;color:var(--muted)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid .full{grid-column:1/-1}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.lines th,.lines td{padding:6px}.lines td input{padding:6px 8px}
+.tot{margin-left:auto;width:280px;margin-top:12px}.tot div{display:flex;justify-content:space-between;padding:3px 0}.tot .g{font-weight:700;border-top:2px solid var(--brand);margin-top:4px;padding-top:6px;font-size:16px}
+.login{max-width:340px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:28px}
+.login h1{margin:0 0 18px;color:var(--brand);font-size:20px;text-align:center}
+.err{color:var(--bad);margin-top:10px;min-height:18px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:8px;z-index:50}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;margin-bottom:14px}.kv span{color:var(--muted)}
+.sec{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--brand2);margin:18px 0 8px}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.kv{grid-template-columns:1fr}.hide-m{display:none}}
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login" hidden>
+  <h1>Cinnad'moun · Admin</h1>
+  <form id="loginForm">
+    <label for="pw">Mot de passe</label>
+    <input id="pw" type="password" autocomplete="current-password" required autofocus>
+    <button class="btn" style="width:100%;margin-top:14px">Se connecter</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Cinnad'moun · Admin</h1>
+    <nav id="nav">
+      <button data-tab="orders">Commandes</button>
+      <button data-tab="clients">Clients</button>
+      <button data-tab="quote">Devis</button>
+      <button data-tab="invoice">Factures</button>
+      <button data-tab="settings">Réglages</button>
+    </nav>
+    <button class="link" id="logout">Déconnexion</button>
+  </header>
+  <main id="main"></main>
+</div>
+
+<dialog id="dlg"></dialog>
+
+<script>
+const API = '/api/admin.php';
+let csrf = '', tab = 'orders';
+const S = { orders: [], clients: [], docs: [], settings: {}, statuses: {}, showUnpaid: false, q: '', fStatus: '' };
+
+const $ = s => document.querySelector(s);
+const e = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eur = n => (Number(n) || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+const frDate = iso => iso ? new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function toast(msg) {
+  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: msg });
+  document.body.append(t); setTimeout(() => t.remove(), 2600);
+}
+
+async function api(action, body, query = '') {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) };
+  const r = await fetch(`${API}?action=${action}${query}`, opt);
+  const d = await r.json().catch(() => ({ error: 'Réponse invalide du serveur' }));
+  if (r.status === 401 && action !== 'login') { showLogin(); throw new Error('Session expirée'); }
+  if (!r.ok) throw new Error(d.error || 'Erreur');
+  return d;
+}
+const run = async fn => { try { await fn(); } catch (x) { toast(x.message); } };
+
+// ---------- Connexion ----------
+function showLogin() { $('#app').hidden = true; $('#loginView').hidden = false; $('#pw').focus(); }
+async function boot() {
+  const me = await fetch(API + '?action=me').then(r => r.json()).catch(() => ({}));
+  if (!me.auth) return showLogin();
+  csrf = me.csrf; $('#loginView').hidden = true; $('#app').hidden = false;
+  go(tab);
+}
+$('#loginForm').onsubmit = async ev => {
+  ev.preventDefault(); $('#loginErr').textContent = '';
+  try { const d = await api('login', { password: $('#pw').value }); csrf = d.csrf; $('#pw').value = ''; boot(); }
+  catch (x) { $('#loginErr').textContent = x.message; }
+};
+$('#logout').onclick = async () => { await api('logout', {}).catch(() => {}); showLogin(); };
+$('#nav').onclick = ev => { const t = ev.target.dataset.tab; if (t) go(t); };
+
+async function go(t) {
+  tab = t;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  await run(async () => {
+    if (t === 'orders') { const d = await api('orders'); S.orders = d.orders; S.statuses = d.statuses; }
+    if (t === 'clients' || t === 'quote' || t === 'invoice') S.clients = (await api('clients')).clients;
+    if (t === 'quote' || t === 'invoice') { const d = await api('docs'); S.docs = d.docs; S.settings = d.settings; }
+    if (t === 'settings') S.settings = (await api('settings')).settings;
+    render();
+  });
+}
+function render() { ({ orders: viewOrders, clients: viewClients, quote: () => viewDocs('quote'), invoice: () => viewDocs('invoice'), settings: viewSettings })[tab](); }
+
+// ---------- Commandes ----------
+const stTag = { nouvelle: 'warn', preparation: 'info', prete: 'info', livree: 'ok', annulee: 'bad' };
+function viewOrders() {
+  const q = S.q.toLowerCase();
+  const list = S.orders.filter(o => (S.showUnpaid || o.paid) && (!S.fStatus || o.status === S.fStatus)
+    && (!q || [o.name, o.email, o.phone, o.pickupPoint].join(' ').toLowerCase().includes(q)));
+  const paid = S.orders.filter(o => o.paid);
+  const open = paid.filter(o => !['livree', 'annulee'].includes(o.status));
+  const toCollect = paid.filter(o => o.status !== 'annulee' && !o.balancePaid).reduce((n, o) => n + o.balance, 0);
+  const unpaidCount = S.orders.length - paid.length;
+  $('#main').innerHTML = `
+  <div class="stats">
+    <div class="stat">Commandes à traiter<b>${open.length}</b></div>
+    <div class="stat">Commandes payées<b>${paid.length}</b></div>
+    <div class="stat">Soldes à encaisser<b>${eur(toCollect)}</b></div>
+    <div class="stat">Acomptes reçus<b>${eur(paid.filter(o => o.status !== 'annulee').reduce((n, o) => n + o.deposit, 0))}</b></div>
+  </div>
+  <div class="bar">
+    <input id="q" placeholder="Rechercher (nom, email, téléphone…)" value="${e(S.q)}">
+    <select id="fs"><option value="">Tous les statuts</option>${Object.entries(S.statuses).map(([k, v]) => `<option value="${k}" ${S.fStatus === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    <label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="unp" style="width:auto" ${S.showUnpaid ? 'checked' : ''}> Afficher non payées (${unpaidCount})</label>
+    <span class="sp"></span>
+    <button class="btn ghost" id="sync" title="Récupère depuis Stripe les commandes payées avant la mise en place du panneau">Synchroniser Stripe</button>
+  </div>
+  <div class="card">${list.length ? `<table><thead><tr><th>Retrait</th><th>Client</th><th class="hide-m">Point</th><th class="r">Total</th><th class="r">Solde dû</th><th>Statut</th></tr></thead><tbody>
+  ${list.map(o => `<tr class="click" data-id="${o.id}">
+    <td><b>${frDate(o.deliveryDate)}</b><div class="mut">reçue ${frDate(o.created)}</div></td>
+    <td>${e(o.name)}<div class="mut">${e(o.phone)}</div></td>
+    <td class="hide-m">${e(o.pickupPoint)}</td>
+    <td class="r">${eur(o.total)}</td>
+    <td class="r">${o.balancePaid ? '<span class="tag ok">Soldé</span>' : (o.paid ? eur(o.balance) : '<span class="tag bad">Non payée</span>')}</td>
+    <td><span class="tag ${stTag[o.status]}">${e(S.statuses[o.status])}</span></td></tr>`).join('')}
+  </tbody></table>` : '<div class="empty">Aucune commande à afficher.</div>'}</div>`;
+  $('#q').oninput = ev => { S.q = ev.target.value; const p = ev.target.selectionStart; viewOrders(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p); };
+  $('#fs').onchange = ev => { S.fStatus = ev.target.value; viewOrders(); };
+  $('#unp').onchange = ev => { S.showUnpaid = ev.target.checked; viewOrders(); };
+  $('#sync').onclick = () => run(async () => { const d = await api('orders_sync', {}); toast(`${d.updated} commande(s) marquée(s) payée(s)`); go('orders'); });
+  document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => orderDialog(tr.dataset.id));
+}
+
+function orderDialog(id) {
+  const o = S.orders.find(x => x.id === id);
+  const items = o.products.map(p => `<tr><td>${e(p.name)} <span class="mut">${e(p.option || '')}</span>${p.composition ? `<div class="mut">${e(p.composition.replace(/\|/g, ' / '))}</div>` : ''}</td><td class="r">${e(p.quantity)}</td><td class="r">${eur(p.total)}</td></tr>`).join('');
+  const tally = Object.entries(o.tally.rolls).map(([k, v]) => `${v} × ${e(k)}`).concat(Object.entries(o.tally.other).map(([k, v]) => `${v} × ${e(k)}`)).join(' · ');
+  openDlg(`Commande de ${e(o.name)}`, `
+    <div class="kv"><span>Retrait</span><b>${frDate(o.deliveryDate)}</b><span>Point</span><div>${e(o.pickupPoint)} <span class="mut">(${e(o.zone)})</span></div>
+    <span>Téléphone</span><div><a href="tel:${e(o.phone)}">${e(o.phone)}</a></div><span>Email</span><div><a href="mailto:${e(o.email)}">${e(o.email)}</a></div>
+    <span>Paiement</span><div>${o.paid ? `Acompte ${eur(o.deposit)} payé le ${frDate(o.paidAt)}` : '<span class="tag bad">Acompte non confirmé</span>'}</div></div>
+    ${o.message ? `<div class="sec">Message du client</div><div>${e(o.message)}</div>` : ''}
+    <div class="sec">Détail</div>
+    <table><tbody>${items}${o.deliveryFee ? `<tr><td>Livraison</td><td></td><td class="r">${eur(o.deliveryFee)}</td></tr>` : ''}<tr><td><b>Total</b></td><td></td><td class="r"><b>${eur(o.total)}</b></td></tr></tbody></table>
+    ${tally ? `<div class="mut" style="margin-top:8px">À produire : ${tally}</div>` : ''}
+    <div class="grid" style="margin-top:18px">
+      <div><label>Statut</label><select id="o_st">${Object.entries(S.statuses).map(([k, v]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div><label>Solde (${eur(o.balance)})</label><label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px;margin-top:8px"><input type="checkbox" id="o_bp" style="width:auto" ${o.balancePaid ? 'checked' : ''}> Solde encaissé</label></div>
+      <div class="full"><label>Notes internes</label><textarea id="o_nt">${e(o.notes)}</textarea></div>
+    </div>`,
+    `<button class="btn ghost" id="o_q">Créer un devis</button><button class="btn ghost" id="o_i">Créer une facture</button><button class="btn" id="o_s">Enregistrer</button>`);
+  $('#o_s').onclick = () => run(async () => {
+    const d = await api('order_update', { id, status: $('#o_st').value, balancePaid: $('#o_bp').checked, notes: $('#o_nt').value });
+    Object.assign(o, d.order); $('#dlg').close(); viewOrders(); toast('Commande mise à jour');
+  });
+  const fromOrder = type => run(async () => { const d = await api('doc_prefill', undefined, '&order_id=' + id); S.clients = (await api('clients')).clients; $('#dlg').close(); docEditor(type, d.draft); });
+  $('#o_q').onclick = () => fromOrder('quote'); $('#o_i').onclick = () => fromOrder('invoice');
+}
+
+// ---------- Clients ----------
+function viewClients() {
+  const q = S.q.toLowerCase();
+  const list = S.clients.filter(c => !q || [c.name, c.company, c.email, c.phone].join(' ').toLowerCase().includes(q));
+  $('#main').innerHTML = `<div class="bar"><input id="q" placeholder="Rechercher un client…" value="${e(S.q)}"><span class="sp"></span>
+    <button class="btn ghost" id="imp">Importer depuis les commandes</button><button class="btn" id="add">+ Nouveau client</button></div>
+    <div class="card">${list.length ? `<table><thead><tr><th>Nom</th><th>Email</th><th>Téléphone</th><th class="hide-m">Adresse</th><th></th></tr></thead><tbody>
+    ${list.map(c => `<tr><td><b>${e(c.name)}</b>${c.company ? `<div class="mut">${e(c.company)}</div>` : ''}</td><td>${e(c.email)}</td><td>${e(c.phone)}</td><td class="hide-m">${e(c.address)}</td>
+    <td class="r"><div class="actions" style="justify-content:flex-end"><button class="btn ghost sm" data-q="${c.id}">Devis</button><button class="btn ghost sm" data-i="${c.id}">Facture</button><button class="btn ghost sm" data-e="${c.id}">Modifier</button></div></td></tr>`).join('')}
+    </tbody></table>` : '<div class="empty">Aucun client. Importez-les depuis vos commandes ou ajoutez-en un.</div>'}</div>`;
+  $('#q').oninput = ev => { S.q = ev.target.value; const p = ev.target.selectionStart; viewClients(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p); };
+  $('#add').onclick = () => clientDialog();
+  $('#imp').onclick = () => run(async () => { const d = await api('clients_import', {}); toast(`${d.added} client(s) ajouté(s)`); go('clients'); });
+  document.querySelectorAll('[data-e]').forEach(b => b.onclick = () => clientDialog(S.clients.find(c => c.id === b.dataset.e)));
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => docEditor('quote', { client_id: b.dataset.q }));
+  document.querySelectorAll('[data-i]').forEach(b => b.onclick = () => docEditor('invoice', { client_id: b.dataset.i }));
+}
+
+function clientDialog(c = {}) {
+  const f = (k, label, cls = '', tag = 'input') => `<div class="${cls}"><label>${label}</label><${tag} id="c_${k}" ${tag === 'input' ? `value="${e(c[k])}"` : ''}>${tag === 'textarea' ? e(c[k]) + '</textarea>' : ''}</div>`;
+  openDlg(c.id ? 'Modifier le client' : 'Nouveau client', `<div class="grid">${f('name', 'Nom *')}${f('company', 'Société (facultatif)')}${f('email', 'Email')}${f('phone', 'Téléphone')}${f('address', 'Adresse de facturation', 'full', 'textarea')}${f('notes', 'Notes', 'full', 'textarea')}</div>`,
+    `${c.id ? '<button class="btn danger" id="c_del">Supprimer</button>' : ''}<button class="btn" id="c_ok">Enregistrer</button>`);
+  $('#c_ok').onclick = () => run(async () => {
+    const body = { id: c.id }; ['name', 'company', 'email', 'phone', 'address', 'notes'].forEach(k => body[k] = $('#c_' + k).value);
+    await api('client_save', body); $('#dlg').close(); go('clients'); toast('Client enregistré');
+  });
+  if (c.id) $('#c_del').onclick = () => confirm('Supprimer ce client ?') && run(async () => { await api('client_delete', { id: c.id }); $('#dlg').close(); go('clients'); });
+}
+
+// ---------- Devis & factures ----------
+const docTag = { brouillon: ['', 'Brouillon'], envoye: ['info', 'Envoyé'], accepte: ['ok', 'Accepté'], refuse: ['bad', 'Refusé'], emise: ['warn', 'À payer'], payee: ['ok', 'Payée'], annulee: ['bad', 'Annulée'] };
+function viewDocs(type) {
+  const q = S.q.toLowerCase(), isInv = type === 'invoice';
+  const list = S.docs.filter(d => d.type === type && (!q || [d.number, d.client?.name, d.client?.email].join(' ').toLowerCase().includes(q)));
+  const due = isInv ? S.docs.filter(d => d.type === 'invoice' && d.status === 'emise').reduce((n, d) => n + d.totals.due, 0) : 0;
+  const caYear = isInv ? S.docs.filter(d => d.type === 'invoice' && d.status !== 'annulee' && d.date.slice(0, 4) === String(new Date().getFullYear())).reduce((n, d) => n + d.totals.total, 0) : 0;
+  $('#main').innerHTML = `${isInv ? `<div class="stats"><div class="stat">Factures à encaisser<b>${eur(due)}</b></div><div class="stat">Facturé cette année<b>${eur(caYear)}</b></div></div>` : ''}
+  <div class="bar"><input id="q" placeholder="Rechercher…" value="${e(S.q)}"><span class="sp"></span><button class="btn" id="new">+ ${isInv ? 'Nouvelle facture' : 'Nouveau devis'}</button></div>
+  <div class="card">${list.length ? `<table><thead><tr><th>Numéro</th><th>Client</th><th>Date</th><th class="r">Total</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${list.map(d => { const t = docTag[d.status] || ['', d.status]; return `<tr><td><b>${e(d.number)}</b>${d.converted_to ? `<div class="mut">→ ${e(d.converted_to)}</div>` : ''}${d.from_quote ? `<div class="mut">depuis ${e(d.from_quote)}</div>` : ''}</td>
+  <td>${e(d.client?.name)}</td><td>${frDate(d.date)}</td><td class="r">${eur(d.totals.total)}${d.totals.deposit_paid ? `<div class="mut">reste ${eur(d.totals.due)}</div>` : ''}</td>
+  <td><span class="tag ${t[0]}">${t[1]}</span></td>
+  <td class="r"><div class="actions" style="justify-content:flex-end"><a class="btn ghost sm" target="_blank" href="${API}?action=doc_view&id=${d.id}">Voir / PDF</a><button class="btn ghost sm" data-send="${d.id}">Envoyer</button>
+  <button class="btn ghost sm" data-more="${d.id}">⋯</button></div></td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">Aucun ${isInv ? 'facture' : 'devis'} pour l'instant.</div>`}</div>`;
+  $('#q').oninput = ev => { S.q = ev.target.value; const p = ev.target.selectionStart; viewDocs(type); const i = $('#q'); i.focus(); i.setSelectionRange(p, p); };
+  $('#new').onclick = () => docEditor(type, {});
+  document.querySelectorAll('[data-send]').forEach(b => b.onclick = () => sendDialog(S.docs.find(d => d.id === b.dataset.send)));
+  document.querySelectorAll('[data-more]').forEach(b => b.onclick = () => moreDialog(S.docs.find(d => d.id === b.dataset.more)));
+}
+
+function moreDialog(d) {
+  const isInv = d.type === 'invoice';
+  const sts = isInv ? ['emise', 'payee', 'annulee'] : ['brouillon', 'envoye', 'accepte', 'refuse'];
+  const locked = isInv || d.converted_to;
+  openDlg(d.number, `<div class="grid"><div><label>Statut</label><select id="m_st">${sts.map(s => `<option value="${s}" ${d.status === s ? 'selected' : ''}>${docTag[s][1]}</option>`).join('')}</select></div></div>
+    ${isInv ? '<p class="mut">Une facture émise ne peut plus être modifiée ni supprimée (numérotation continue obligatoire). Pour corriger : passez-la en « Annulée » et créez-en une nouvelle.</p>' : ''}`,
+    `${!isInv && !d.converted_to ? '<button class="btn danger" id="m_del">Supprimer</button><button class="btn ghost" id="m_edit">Modifier</button><button class="btn ghost" id="m_conv">Transformer en facture</button>' : ''}<button class="btn" id="m_ok">Enregistrer le statut</button>`);
+  $('#m_ok').onclick = () => run(async () => { await api('doc_status', { id: d.id, status: $('#m_st').value }); $('#dlg').close(); go(d.type); });
+  if (!locked) {
+    $('#m_edit').onclick = () => { $('#dlg').close(); docEditor('quote', d); };
+    $('#m_del').onclick = () => confirm(`Supprimer le devis ${d.number} ?`) && run(async () => { await api('doc_delete', { id: d.id }); $('#dlg').close(); go('quote'); });
+    $('#m_conv').onclick = () => confirm(`Transformer ${d.number} en facture ? La facture sera numérotée et verrouillée.`) && run(async () => { const r = await api('doc_convert', { id: d.id }); $('#dlg').close(); toast('Facture ' + r.doc.number + ' créée'); go('invoice'); });
+  }
+}
+
+function sendDialog(d) {
+  const label = d.type === 'invoice' ? 'facture' : 'devis';
+  openDlg(`Envoyer ${d.number}`, `<div class="grid"><div class="full"><label>Destinataire</label><input id="s_to" type="email" value="${e(d.client?.email)}"></div>
+    <div class="full"><label>Message d'accompagnement</label><textarea id="s_msg" rows="5">Bonjour ${e(d.client?.name)},\n\nVeuillez trouver ci-dessous votre ${label} ${e(d.number)}.\n\nCordialement,\nCinnad'moun</textarea></div></div>`,
+    `<button class="btn" id="s_ok">Envoyer l'email</button>`);
+  $('#s_ok').onclick = async () => {
+    const b = $('#s_ok'); b.disabled = true;
+    await run(async () => { await api('doc_send', { id: d.id, to: $('#s_to').value, message: $('#s_msg').value }); $('#dlg').close(); toast('Email envoyé'); go(d.type); });
+    b.disabled = false;
+  };
+}
+
+function docEditor(type, d) {
+  const isInv = type === 'invoice';
+  const lines = (d.lines && d.lines.length ? d.lines : [{ label: '', qty: 1, price: '' }]).map(l => ({ ...l }));
+  const dt = d.date || today();
+  const vd = isInv ? (d.due_date || dt) : (d.valid_until || new Date(Date.parse(dt) + (S.settings.quote_validity_days || 30) * 864e5).toISOString().slice(0, 10));
+  openDlg(`${d.id ? 'Modifier' : 'Nouveau'} ${isInv ? 'facture' : 'devis'}${d.number ? ' ' + d.number : ''}`, `
+    <div class="grid">
+      <div class="full"><label>Client *</label><select id="d_cl"><option value="">— Choisir un client —</option>${S.clients.map(c => `<option value="${c.id}" ${d.client_id === c.id ? 'selected' : ''}>${e(c.name)}${c.email ? ' · ' + e(c.email) : ''}</option>`).join('')}</select>
+      ${S.clients.length ? '' : '<div class="mut">Aucun client : créez-en un dans l\'onglet Clients.</div>'}</div>
+      <div><label>Date</label><input type="date" id="d_dt" value="${dt}"></div>
+      <div><label>${isInv ? 'Échéance' : 'Valable jusqu\'au'}</label><input type="date" id="d_vd" value="${vd}"></div>
+    </div>
+    <div class="sec">Lignes</div>
+    <table class="lines"><thead><tr><th>Désignation</th><th style="width:70px">Qté</th><th style="width:100px">Prix (€)</th><th class="r" style="width:90px">Total</th><th style="width:30px"></th></tr></thead><tbody id="d_ls"></tbody></table>
+    <button class="btn ghost sm" id="d_add" style="margin-top:8px">+ Ajouter une ligne</button>
+    <div class="grid" style="margin-top:16px">
+      <div><label>Remise (€)</label><input id="d_ds" inputmode="decimal" value="${d.discount || ''}"></div>
+      <div><label>Acompte déjà réglé (€)</label><input id="d_dp" inputmode="decimal" value="${d.deposit_paid || ''}"></div>
+      <div class="full"><label>Notes (affichées sur le document)</label><textarea id="d_nt">${e(d.notes)}</textarea></div>
+    </div>
+    <div class="tot" id="d_tot"></div>`,
+    `<button class="btn" id="d_ok">${isInv && !d.id ? 'Émettre la facture' : 'Enregistrer'}</button>`);
+  const num = v => parseFloat(String(v).replace(',', '.')) || 0;
+  const paint = () => {
+    $('#d_ls').innerHTML = lines.map((l, i) => `<tr><td><input data-k="label" data-i="${i}" value="${e(l.label)}" placeholder="Désignation"></td><td><input data-k="qty" data-i="${i}" inputmode="decimal" value="${e(l.qty)}"></td>
+      <td><input data-k="price" data-i="${i}" inputmode="decimal" value="${e(l.price)}"></td><td class="r" id="lt${i}">${eur(num(l.qty) * num(l.price))}</td><td><button class="x" data-rm="${i}" title="Retirer">×</button></td></tr>`).join('');
+    totals();
+  };
+  const totals = () => {
+    const sub = lines.reduce((n, l) => n + Math.round(num(l.qty) * num(l.price) * 100), 0) / 100;
+    const ds = Math.min(num($('#d_ds').value), sub), tot = sub - ds, dp = Math.min(num($('#d_dp').value), tot);
+    const rate = Number(S.settings.vat_rate) || 0;
+    $('#d_tot').innerHTML = `<div><span>Sous-total</span><span>${eur(sub)}</span></div>${ds ? `<div><span>Remise</span><span>− ${eur(ds)}</span></div>` : ''}
+      ${rate ? `<div class="mut"><span>dont TVA ${rate} %</span><span>${eur(tot - tot / (1 + rate / 100))}</span></div>` : ''}
+      <div class="g"><span>Total TTC</span><span>${eur(tot)}</span></div>${dp ? `<div><span>Acompte réglé</span><span>− ${eur(dp)}</span></div><div class="g"><span>Reste à payer</span><span>${eur(tot - dp)}</span></div>` : ''}`;
+  };
+  $('#d_ls').oninput = ev => { const t = ev.target, i = t.dataset.i; if (i === undefined) return; lines[i][t.dataset.k] = t.value; const c = $('#lt' + i); if (c) c.textContent = eur(num(lines[i].qty) * num(lines[i].price)); totals(); };
+  $('#d_ls').onclick = ev => { const i = ev.target.dataset.rm; if (i === undefined) return; lines.splice(i, 1); if (!lines.length) lines.push({ label: '', qty: 1, price: '' }); paint(); };
+  $('#d_add').onclick = () => { lines.push({ label: '', qty: 1, price: '' }); paint(); };
+  $('#d_ds').oninput = $('#d_dp').oninput = totals;
+  paint();
+  $('#d_ok').onclick = () => run(async () => {
+    const body = { id: d.id, type, client_id: $('#d_cl').value, date: $('#d_dt').value, lines, discount: $('#d_ds').value, deposit_paid: $('#d_dp').value, notes: $('#d_nt').value, order_id: d.order_id || '' };
+    body[isInv ? 'due_date' : 'valid_until'] = $('#d_vd').value;
+    if (isInv && !d.id && !confirm('Une fois émise, la facture est numérotée et ne pourra plus être modifiée. Continuer ?')) return;
+    const r = await api('doc_save', body); $('#dlg').close(); toast(r.doc.number + ' enregistré'); go(type);
+  });
+}
+
+// ---------- Réglages ----------
+function viewSettings() {
+  const s = S.settings;
+  const f = (k, label, cls = '', tag = 'input') => `<div class="${cls}"><label>${label}</label>${tag === 'textarea' ? `<textarea id="st_${k}">${e(s[k])}</textarea>` : `<input id="st_${k}" value="${e(s[k])}">`}</div>`;
+  $('#main').innerHTML = `<div class="card" style="padding:20px;max-width:760px"><p class="mut">Ces informations apparaissent sur vos devis et factures. Vérifiez les mentions légales (SIRET, TVA) avec votre comptable.</p>
+  <div class="grid">${f('business_name', 'Nom commercial')}${f('legal_name', 'Raison sociale / nom de l\'entrepreneur')}${f('address', 'Adresse', 'full', 'textarea')}${f('siret', 'SIRET')}${f('phone', 'Téléphone')}${f('email', 'Email')}
+  ${f('vat_rate', 'Taux de TVA % (0 = non applicable ; les prix saisis sont TTC)')}${f('vat_mention', 'Mention si pas de TVA')}${f('iban', 'IBAN (affiché sur les factures)')}${f('bic', 'BIC')}
+  ${f('payment_terms', 'Conditions de paiement', 'full')}${f('quote_validity_days', 'Validité des devis (jours)')}${f('footer', 'Pied de page (pénalités de retard, etc.)', 'full', 'textarea')}</div>
+  <button class="btn" id="st_ok" style="margin-top:16px">Enregistrer</button></div>`;
+  $('#st_ok').onclick = () => run(async () => {
+    const body = {}; Object.keys(s).forEach(k => body[k] = $('#st_' + k).value);
+    S.settings = (await api('settings_save', body)).settings; toast('Réglages enregistrés');
+  });
+}
+
+// ---------- Fenêtre modale ----------
+function openDlg(title, body, footer) {
+  $('#dlg').innerHTML = `<div class="dh"><h2>${title}</h2><button class="x" onclick="this.closest('dialog').close()">×</button></div><div class="db">${body}</div><div class="df">${footer}</div>`;
+  if (!$('#dlg').open) $('#dlg').showModal();
+}
+
+boot();
+</script>
+</body>
+</html>

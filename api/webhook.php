@@ -32,6 +32,10 @@ if ($stored && !empty($stored['orderDetails']['products'])) {
     $ci = unpack_meta('cust', $meta) ?: [];
     $source = 'métadonnées Stripe' . ($compact ? '' : ' (ILLISIBLES)');
 }
+// Marque la commande comme payée pour le panneau admin et enregistre le client
+if (!empty($meta['order_id']) && $stored) {
+    order_mark_paid($meta['order_id'], $session['id'], $deposit);
+}
 app_log('WEBHOOK détail commande via ' . $source . ' : ' . count($order['products'] ?? []) . ' ligne(s)');
 
 // Valeurs de secours depuis les clés "à plat" si le détail est manquant
@@ -46,6 +50,8 @@ $ci += ['phone' => $meta['phone'] ?? '', 'pickupPoint' => $meta['pickupPoint'] ?
 
 $name = trim(($ci['firstName'] ?? '') . ' ' . ($ci['lastName'] ?? '')) ?: ($meta['customerName'] ?? 'Client');
 $d = ['customerName' => $name, 'customerEmail' => $email, 'customerInfo' => $ci, 'order' => $order, 'deposit' => $deposit, 'sessionId' => $session['id'], 'source' => $source];
+
+try { if ($email) client_upsert_from_order($email, $ci, $name); } catch (Throwable $e) { app_log('WEBHOOK client : ' . $e->getMessage()); }
 
 // On répond toujours 200 à Stripe (sinon il renvoie l'événement et les mails partent en double)
 if ($email) send_mail($email, "✅ Commande confirmée" . (!empty($ci['deliveryDate']) ? ' pour le ' . fr_date($ci['deliveryDate']) : '') . " - Cinnad'moun", customer_email_html($d));
