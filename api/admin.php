@@ -61,13 +61,13 @@ function settings(): array {
         'siret' => '88242155500013', 'legal_form' => 'SAS au capital de 1 000 €', 'rcs' => 'RCS Saint-Pierre 882 421 555', 'vat_number' => 'FR41882421555',
         'phone' => '+262 692 37 72 43', 'email' => 'contact@cinnadmoun.re',
         'vat_rate' => 8.5, 'vat_mention' => '',
-        'iban' => '', 'bic' => '',
+        'iban' => '', 'bic' => '', 'account_holder' => 'S.A.S. PIZZA CLUB', 'transfer_note' => "Merci d'indiquer le numéro de la facture dans le libellé du virement.",
         'quote_validity_days' => 30, 'payment_terms' => 'Paiement à réception de facture',
         'footer' => '',
     ];
     $saved = store_read('settings');
     // Un réglage enregistré vide ne doit pas effacer l'identité de l'émetteur
-    foreach (['business_name', 'legal_name', 'legal_form', 'address', 'siret', 'rcs', 'vat_number'] as $k) if (trim((string)($saved[$k] ?? '')) === '') unset($saved[$k]);
+    foreach (['business_name', 'legal_name', 'legal_form', 'account_holder', 'transfer_note', 'address', 'siret', 'rcs', 'vat_number'] as $k) if (trim((string)($saved[$k] ?? '')) === '') unset($saved[$k]);
     return array_merge($defaults, $saved);
 }
 
@@ -168,14 +168,14 @@ function doc_html(array $d, bool $email = false): string {
     $tot .= '<tr class="grand"><td>Total TTC</td><td class="r">' . eur($t['total']) . '</td></tr>';
     if ($t['deposit_paid'] > 0) $tot .= '<tr><td>Acompte déjà réglé</td><td class="r">− ' . eur($t['deposit_paid']) . '</td></tr><tr class="grand"><td>' . ($isInv ? 'Reste à payer' : 'Reste à régler') . '</td><td class="r">' . eur($t['due']) . '</td></tr>';
 
-    $seller = '<strong>' . esc($s['legal_name'] ?: $s['business_name']) . '</strong>';
-    if ($s['legal_form']) $seller .= ' <span style="font-weight:normal">— ' . esc($s['legal_form']) . '</span>';
-    if ($s['legal_name'] && $s['legal_name'] !== $s['business_name']) $seller .= '<br>' . esc($s['business_name']);
+    $seller = '<strong>' . esc($s['business_name']) . '</strong>';
     if ($s['address']) $seller .= '<br>' . nl2br(esc($s['address']));
-    if ($s['siret']) $seller .= '<br>SIRET : ' . esc($s['siret']);
-    if ($s['rcs']) $seller .= '<br>' . esc($s['rcs']);
-    if ($s['vat_number']) $seller .= '<br>N° TVA : ' . esc($s['vat_number']);
     $seller .= '<br>' . esc($s['phone']) . ' · ' . esc($s['email']);
+    // Mentions légales obligatoires, en petits caractères
+    $legal = array_filter([
+        trim($s['legal_name'] . ($s['legal_form'] ? ', ' . $s['legal_form'] : '')),
+        $s['siret'] ? 'SIRET ' . $s['siret'] : '', $s['rcs'], $s['vat_number'] ? 'N° TVA ' . $s['vat_number'] : '',
+    ]);
 
     $buyer = '<strong>' . esc($c['name'] ?? '') . '</strong>';
     if (!empty($c['company'])) $buyer .= '<br>' . esc($c['company']);
@@ -194,11 +194,15 @@ function doc_html(array $d, bool $email = false): string {
     if (!empty($d['notes'])) $foot .= '<p>' . nl2br(esc($d['notes'])) . '</p>';
     if ($isInv) {
         if ($s['payment_terms']) $foot .= '<p><strong>Conditions de paiement :</strong> ' . esc($s['payment_terms']) . '</p>';
-        if ($s['iban']) $foot .= '<p><strong>Virement :</strong> IBAN ' . esc($s['iban']) . ($s['bic'] ? ' · BIC ' . esc($s['bic']) : '') . '</p>';
+        if ($s['iban']) $foot .= '<div class="pay"><strong>Paiement par virement bancaire</strong><br>'
+            . ($s['account_holder'] ? 'Titulaire — ' . esc($s['account_holder']) . '<br>' : '')
+            . 'IBAN — ' . esc($s['iban']) . ($s['bic'] ? '<br>BIC — ' . esc($s['bic']) : '')
+            . ($s['transfer_note'] ? '<br><em>' . esc($s['transfer_note']) . '</em>' : '') . '</div>';
     } else {
         $foot .= '<div class="sign"><p>Bon pour accord — date et signature du client :</p></div>';
     }
     if ($s['footer']) $foot .= '<p class="small">' . nl2br(esc($s['footer'])) . '</p>';
+    if ($legal) $foot .= '<p class="small legal">' . esc(implode(' — ', $legal)) . '</p>';
 
     $css = 'body{font-family:Helvetica,Arial,sans-serif;color:#2C2C2C;margin:0;background:#f4f1ea}.page{max-width:780px;margin:0 auto;background:#fff;padding:40px 44px}'
         . 'table{width:100%;border-collapse:collapse}.head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:30px;letter-spacing:3px;color:#6B4E2B}'
@@ -206,7 +210,7 @@ function doc_html(array $d, bool $email = false): string {
         . '.parties{display:flex;gap:30px;margin:28px 0;font-size:13px;line-height:1.55}.parties>div{flex:1}.parties h4{margin:0 0 6px;color:#8B6F47;font-size:11px;letter-spacing:1.5px;text-transform:uppercase}'
         . '.lines th{background:#F5F1E8;text-align:left;font-size:12px;padding:8px;color:#6B4E2B}.lines td{padding:9px 8px;border-bottom:1px solid #eee;font-size:13px;vertical-align:top}.r{text-align:right}.lines th.r{text-align:right}'
         . '.tot{width:300px;margin:18px 0 0 auto;font-size:13px}.tot td{padding:5px 8px}.tot .grand td{font-weight:bold;font-size:15px;border-top:2px solid #6B4E2B}'
-        . '.foot{margin-top:30px;font-size:12px;line-height:1.6;color:#444}.small{color:#888;font-size:11px}.sign{margin-top:26px;border:1px dashed #bbb;height:90px;padding:8px}'
+        . '.pay{background:#F5F1E8;border-radius:6px;padding:12px 14px;margin:14px 0;line-height:1.7}.legal{margin-top:26px;padding-top:10px;border-top:1px solid #eee;text-align:center}.foot{margin-top:30px;font-size:12px;line-height:1.6;color:#444}.small{color:#888;font-size:11px}.sign{margin-top:26px;border:1px dashed #bbb;height:90px;padding:8px}'
         . '.bar{max-width:780px;margin:0 auto;padding:12px 0;text-align:right}.bar button{background:#6B4E2B;color:#fff;border:0;padding:10px 18px;border-radius:6px;font-size:14px;cursor:pointer}'
         . '@media print{body{background:#fff}.bar{display:none}.page{padding:0;max-width:none}}';
 
