@@ -58,16 +58,16 @@ function cents($v): int { return (int)round((float)str_replace(',', '.', (string
 function settings(): array {
     $defaults = [
         'business_name' => "Cinnad'moun", 'legal_name' => 'Pizza Club', 'address' => "43 rue du Four à Chaux\n97410 Saint-Pierre",
-        'siret' => '88242155500013', 'rcs' => 'RCS Saint-Pierre 882 421 555', 'vat_number' => '',
+        'siret' => '88242155500013', 'legal_form' => 'SAS au capital de 1 000 €', 'rcs' => 'RCS Saint-Pierre 882 421 555', 'vat_number' => 'FR41882421555',
         'phone' => '+262 692 37 72 43', 'email' => 'contact@cinnadmoun.re',
-        'vat_rate' => 0, 'vat_mention' => 'TVA non applicable, art. 293 B du CGI',
+        'vat_rate' => 8.5, 'vat_mention' => '',
         'iban' => '', 'bic' => '',
         'quote_validity_days' => 30, 'payment_terms' => 'Paiement à réception de facture',
         'footer' => '',
     ];
     $saved = store_read('settings');
     // Un réglage enregistré vide ne doit pas effacer l'identité de l'émetteur
-    foreach (['business_name', 'legal_name', 'address', 'siret', 'rcs'] as $k) if (trim((string)($saved[$k] ?? '')) === '') unset($saved[$k]);
+    foreach (['business_name', 'legal_name', 'legal_form', 'address', 'siret', 'rcs', 'vat_number'] as $k) if (trim((string)($saved[$k] ?? '')) === '') unset($saved[$k]);
     return array_merge($defaults, $saved);
 }
 
@@ -82,7 +82,7 @@ function doc_totals(array $d, array $s): array {
     $discount = min(max(0, cents($d['discount'] ?? 0)), $sum);
     $total = $sum - $discount;
     $paid = min(max(0, cents($d['deposit_paid'] ?? 0)), $total);
-    $rate = (float)$s['vat_rate'];
+    $rate = (float)($d['vat_rate'] ?? $s['vat_rate']);
     $ht = $rate > 0 ? (int)round($total / (1 + $rate / 100)) : $total;
     return ['lines' => $lines, 'subtotal' => $sum / 100, 'discount' => $discount / 100, 'total' => $total / 100,
             'deposit_paid' => $paid / 100, 'due' => ($total - $paid) / 100, 'ht' => $ht / 100, 'vat' => ($total - $ht) / 100];
@@ -153,6 +153,7 @@ function all_orders(): array {
 // ---------- Rendu d'un devis / facture (HTML autonome, imprimable en PDF) ----------
 function doc_html(array $d, bool $email = false): string {
     $s = settings(); $t = doc_totals($d, $s);
+    $rate = (float)($d['vat_rate'] ?? $s['vat_rate']);
     $isInv = $d['type'] === 'invoice';
     $title = $isInv ? 'FACTURE' : 'DEVIS';
     $c = $d['client'] ?? [];
@@ -163,11 +164,12 @@ function doc_html(array $d, bool $email = false): string {
     }
     $tot = '<tr><td>Sous-total</td><td class="r">' . eur($t['subtotal']) . '</td></tr>';
     if ($t['discount'] > 0) $tot .= '<tr><td>Remise</td><td class="r">− ' . eur($t['discount']) . '</td></tr>';
-    if ((float)$s['vat_rate'] > 0) $tot .= '<tr><td>Total HT</td><td class="r">' . eur($t['ht']) . '</td></tr><tr><td>TVA ' . esc(rtrim(rtrim(number_format((float)$s['vat_rate'], 2, ',', ''), '0'), ',')) . ' %</td><td class="r">' . eur($t['vat']) . '</td></tr>';
+    if ($rate > 0) $tot .= '<tr><td>Total HT</td><td class="r">' . eur($t['ht']) . '</td></tr><tr><td>TVA ' . esc(rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ',')) . ' %</td><td class="r">' . eur($t['vat']) . '</td></tr>';
     $tot .= '<tr class="grand"><td>Total TTC</td><td class="r">' . eur($t['total']) . '</td></tr>';
     if ($t['deposit_paid'] > 0) $tot .= '<tr><td>Acompte déjà réglé</td><td class="r">− ' . eur($t['deposit_paid']) . '</td></tr><tr class="grand"><td>' . ($isInv ? 'Reste à payer' : 'Reste à régler') . '</td><td class="r">' . eur($t['due']) . '</td></tr>';
 
     $seller = '<strong>' . esc($s['legal_name'] ?: $s['business_name']) . '</strong>';
+    if ($s['legal_form']) $seller .= ' <span style="font-weight:normal">— ' . esc($s['legal_form']) . '</span>';
     if ($s['legal_name'] && $s['legal_name'] !== $s['business_name']) $seller .= '<br>' . esc($s['business_name']);
     if ($s['address']) $seller .= '<br>' . nl2br(esc($s['address']));
     if ($s['siret']) $seller .= '<br>SIRET : ' . esc($s['siret']);
@@ -188,7 +190,7 @@ function doc_html(array $d, bool $email = false): string {
     if (!empty($d['ref_number'])) $meta .= '<div><span>Réf.</span> ' . esc($d['ref_number']) . '</div>';
 
     $foot = '';
-    if ((float)$s['vat_rate'] <= 0 && $s['vat_mention']) $foot .= '<p>' . esc($s['vat_mention']) . '</p>';
+    if ($rate <= 0 && $s['vat_mention']) $foot .= '<p>' . esc($s['vat_mention']) . '</p>';
     if (!empty($d['notes'])) $foot .= '<p>' . nl2br(esc($d['notes'])) . '</p>';
     if ($isInv) {
         if ($s['payment_terms']) $foot .= '<p><strong>Conditions de paiement :</strong> ' . esc($s['payment_terms']) . '</p>';
@@ -390,7 +392,7 @@ case 'doc_save':
     $extra = $type === 'invoice'
         ? ['due_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['due_date'] ?? '')) ? $body['due_date'] : $date]
         : ['valid_until' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['valid_until'] ?? '')) ? $body['valid_until'] : date('Y-m-d', strtotime($date . ' +' . (int)$s['quote_validity_days'] . ' days'))];
-    $fields = ['client_id' => $client['id'], 'client' => ['name' => $client['name'], 'company' => $client['company'] ?? '', 'siret' => $client['siret'] ?? '', 'email' => $client['email'] ?? '', 'phone' => $client['phone'] ?? '', 'address' => $client['address'] ?? ''],
+    $fields = ['vat_rate' => (float)$s['vat_rate'], 'client_id' => $client['id'], 'client' => ['name' => $client['name'], 'company' => $client['company'] ?? '', 'siret' => $client['siret'] ?? '', 'email' => $client['email'] ?? '', 'phone' => $client['phone'] ?? '', 'address' => $client['address'] ?? ''],
                'date' => $date, 'lines' => $lines, 'discount' => cents($body['discount'] ?? 0) / 100, 'deposit_paid' => cents($body['deposit_paid'] ?? 0) / 100,
                'notes' => mb_substr((string)($body['notes'] ?? ''), 0, 2000), 'order_id' => valid_id((string)($body['order_id'] ?? ''), 16) ? $body['order_id'] : ''] + $extra;
 
@@ -449,7 +451,7 @@ case 'doc_convert':
     if (!$q || $q['type'] !== 'quote') json_out(404, ['error' => 'Devis introuvable']);
     if (!empty($q['converted_to'])) json_out(409, ['error' => 'Ce devis a déjà été transformé en facture']);
     $s = settings(); $today = date('Y-m-d');
-    $inv = ['id' => bin2hex(random_bytes(8)), 'type' => 'invoice', 'number' => next_number('invoice'), 'status' => 'emise', 'created' => date('c'),
+    $inv = ['id' => bin2hex(random_bytes(8)), 'type' => 'invoice', 'number' => next_number('invoice'), 'status' => 'emise', 'created' => date('c'), 'vat_rate' => (float)$s['vat_rate'],
             'client_id' => $q['client_id'], 'client' => $q['client'], 'date' => $today, 'due_date' => $today, 'lines' => $q['lines'],
             'discount' => $q['discount'] ?? 0, 'deposit_paid' => $q['deposit_paid'] ?? 0, 'notes' => $q['notes'] ?? '', 'order_id' => $q['order_id'] ?? '', 'from_quote' => $q['number'], 'ref_number' => $q['number']];
     store_update('documents', function (array $list) use ($id, $inv) {

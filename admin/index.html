@@ -375,7 +375,7 @@ function docEditor(type, d) {
   const totals = () => {
     const sub = lines.reduce((n, l) => n + Math.round(num(l.qty) * num(l.price) * 100), 0) / 100;
     const ds = Math.min(num($('#d_ds').value), sub), tot = sub - ds, dp = Math.min(num($('#d_dp').value), tot);
-    const rate = Number(S.settings.vat_rate) || 0;
+    const rate = Number(d.vat_rate ?? S.settings.vat_rate) || 0;
     $('#d_tot').innerHTML = `<div><span>Sous-total</span><span>${eur(sub)}</span></div>${ds ? `<div><span>Remise</span><span>− ${eur(ds)}</span></div>` : ''}
       ${rate ? `<div class="mut"><span>dont TVA ${rate} %</span><span>${eur(tot - tot / (1 + rate / 100))}</span></div>` : ''}
       <div class="g"><span>Total TTC</span><span>${eur(tot)}</span></div>${dp ? `<div><span>Acompte réglé</span><span>− ${eur(dp)}</span></div><div class="g"><span>Reste à payer</span><span>${eur(tot - dp)}</span></div>` : ''}`;
@@ -398,7 +398,7 @@ function viewSettings() {
   const s = S.settings;
   const f = (k, label, cls = '', tag = 'input') => `<div class="${cls}"><label>${label}</label>${tag === 'textarea' ? `<textarea id="st_${k}">${e(s[k])}</textarea>` : `<input id="st_${k}" value="${e(s[k])}">`}</div>`;
   $('#main').innerHTML = `<div class="card" style="padding:20px;max-width:760px"><p class="mut">Ces informations apparaissent sur vos devis et factures. Vérifiez les mentions légales (SIRET, TVA) avec votre comptable.</p>
-  <div class="grid">${f('business_name', 'Nom commercial')}${f('legal_name', 'Raison sociale / nom de l\'entrepreneur')}${f('address', 'Adresse', 'full', 'textarea')}${f('siret', 'SIRET')}${f('rcs', 'RCS (ville + numéro)')}${f('vat_number', 'N° de TVA intracommunautaire (si assujetti)')}${f('phone', 'Téléphone')}${f('email', 'Email')}
+  <div class="grid">${f('business_name', 'Nom commercial')}${f('legal_name', 'Raison sociale / nom de l\'entrepreneur')}${f('address', 'Adresse', 'full', 'textarea')}${f('legal_form', 'Forme juridique et capital')}${f('siret', 'SIRET')}${f('rcs', 'RCS (ville + numéro)')}${f('vat_number', 'N° de TVA intracommunautaire (si assujetti)')}${f('phone', 'Téléphone')}${f('email', 'Email')}
   ${f('vat_rate', 'Taux de TVA % (0 = non applicable ; les prix saisis sont TTC)')}${f('vat_mention', 'Mention si pas de TVA')}${f('iban', 'IBAN (affiché sur les factures)')}${f('bic', 'BIC')}
   ${f('payment_terms', 'Conditions de paiement', 'full')}${f('quote_validity_days', 'Validité des devis (jours)')}${f('footer', 'Pied de page (pénalités de retard, etc.)', 'full', 'textarea')}</div>
   <button class="btn" id="st_ok" style="margin-top:16px">Enregistrer</button></div>`;
