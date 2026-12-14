@@ -357,7 +357,7 @@ function docEditor(type, d) {
       <div><label>${isInv ? 'Échéance' : 'Valable jusqu\'au'}</label><input type="date" id="d_vd" value="${vd}"></div>
     </div>
     <div class="sec">Lignes</div>
-    <table class="lines"><thead><tr><th>Désignation</th><th style="width:70px">Qté</th><th style="width:100px">Prix (€)</th><th class="r" style="width:90px">Total</th><th style="width:30px"></th></tr></thead><tbody id="d_ls"></tbody></table>
+    <table class="lines"><thead><tr><th>Désignation</th><th style="width:70px">Qté</th><th style="width:100px">Prix HT (€)</th><th class="r" style="width:90px">Total HT</th><th style="width:30px"></th></tr></thead><tbody id="d_ls"></tbody></table>
     <button class="btn ghost sm" id="d_add" style="margin-top:8px">+ Ajouter une ligne</button>
     <div class="grid" style="margin-top:16px">
       <div><label>Remise (€)</label><input id="d_ds" inputmode="decimal" value="${d.discount || ''}"></div>
@@ -374,10 +374,11 @@ function docEditor(type, d) {
   };
   const totals = () => {
     const sub = lines.reduce((n, l) => n + Math.round(num(l.qty) * num(l.price) * 100), 0) / 100;
-    const ds = Math.min(num($('#d_ds').value), sub), tot = sub - ds, dp = Math.min(num($('#d_dp').value), tot);
+    const ds = Math.min(num($('#d_ds').value), sub), ht = sub - ds;
     const rate = Number(d.vat_rate ?? S.settings.vat_rate) || 0;
+    const vat = rate ? Math.round(ht * rate) / 100 : 0, tot = ht + vat, dp = Math.min(num($('#d_dp').value), tot);
     $('#d_tot').innerHTML = `<div><span>Sous-total</span><span>${eur(sub)}</span></div>${ds ? `<div><span>Remise</span><span>− ${eur(ds)}</span></div>` : ''}
-      ${rate ? `<div class="mut"><span>dont TVA ${rate} %</span><span>${eur(tot - tot / (1 + rate / 100))}</span></div>` : ''}
+      ${rate ? `<div><span>Total HT</span><span>${eur(ht)}</span></div><div><span>TVA ${rate} %</span><span>${eur(vat)}</span></div>` : ''}
       <div class="g"><span>Total TTC</span><span>${eur(tot)}</span></div>${dp ? `<div><span>Acompte réglé</span><span>− ${eur(dp)}</span></div><div class="g"><span>Reste à payer</span><span>${eur(tot - dp)}</span></div>` : ''}`;
   };
   $('#d_ls').oninput = ev => { const t = ev.target, i = t.dataset.i; if (i === undefined) return; lines[i][t.dataset.k] = t.value; const c = $('#lt' + i); if (c) c.textContent = eur(num(lines[i].qty) * num(lines[i].price)); totals(); };
@@ -399,7 +400,7 @@ function viewSettings() {
   const f = (k, label, cls = '', tag = 'input') => `<div class="${cls}"><label>${label}</label>${tag === 'textarea' ? `<textarea id="st_${k}">${e(s[k])}</textarea>` : `<input id="st_${k}" value="${e(s[k])}">`}</div>`;
   $('#main').innerHTML = `<div class="card" style="padding:20px;max-width:760px"><p class="mut">Ces informations apparaissent sur vos devis et factures. Vérifiez les mentions légales (SIRET, TVA) avec votre comptable.</p>
   <div class="grid">${f('business_name', 'Nom commercial')}${f('legal_name', 'Raison sociale / nom de l\'entrepreneur')}${f('address', 'Adresse', 'full', 'textarea')}${f('legal_form', 'Forme juridique et capital')}${f('siret', 'SIRET')}${f('rcs', 'RCS (ville + numéro)')}${f('vat_number', 'N° de TVA intracommunautaire (si assujetti)')}${f('phone', 'Téléphone')}${f('email', 'Email')}
-  ${f('vat_rate', 'Taux de TVA % (0 = non applicable ; les prix saisis sont TTC)')}${f('vat_mention', 'Mention si pas de TVA')}${f('account_holder', 'Titulaire du compte')}${f('iban', 'IBAN (affiché sur les factures)')}${f('bic', 'BIC (facultatif)')}${f('transfer_note', 'Message sous l\'IBAN', 'full')}
+  ${f('vat_rate', 'Taux de TVA % (0 = non applicable ; les prix saisis sont HT)')}${f('vat_mention', 'Mention si pas de TVA')}${f('account_holder', 'Titulaire du compte')}${f('iban', 'IBAN (affiché sur les factures)')}${f('bic', 'BIC (facultatif)')}${f('transfer_note', 'Message sous l\'IBAN', 'full')}
   ${f('payment_terms', 'Conditions de paiement', 'full')}${f('quote_validity_days', 'Validité des devis (jours)')}${f('footer', 'Pied de page (pénalités de retard, etc.)', 'full', 'textarea')}</div>
   <button class="btn" id="st_ok" style="margin-top:16px">Enregistrer</button></div>`;
   $('#st_ok').onclick = () => run(async () => {

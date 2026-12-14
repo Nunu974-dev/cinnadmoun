@@ -80,12 +80,13 @@ function doc_totals(array $d, array $s): array {
         $lines[] = ['label' => $l['label'], 'qty' => (float)$l['qty'], 'price' => cents($l['price']) / 100, 'total' => $t / 100];
     }
     $discount = min(max(0, cents($d['discount'] ?? 0)), $sum);
-    $total = $sum - $discount;
-    $paid = min(max(0, cents($d['deposit_paid'] ?? 0)), $total);
+    $ht = $sum - $discount;                       // les prix saisis sont HT
     $rate = (float)($d['vat_rate'] ?? $s['vat_rate']);
-    $ht = $rate > 0 ? (int)round($total / (1 + $rate / 100)) : $total;
+    $vat = $rate > 0 ? (int)round($ht * $rate / 100) : 0;
+    $total = $ht + $vat;                          // TTC
+    $paid = min(max(0, cents($d['deposit_paid'] ?? 0)), $total);
     return ['lines' => $lines, 'subtotal' => $sum / 100, 'discount' => $discount / 100, 'total' => $total / 100,
-            'deposit_paid' => $paid / 100, 'due' => ($total - $paid) / 100, 'ht' => $ht / 100, 'vat' => ($total - $ht) / 100];
+            'deposit_paid' => $paid / 100, 'due' => ($total - $paid) / 100, 'ht' => $ht / 100, 'vat' => $vat / 100];
 }
 
 function clean_lines($lines): array {
@@ -162,7 +163,7 @@ function doc_html(array $d, bool $email = false): string {
         $qty = rtrim(rtrim(number_format($l['qty'], 2, ',', ''), '0'), ',');
         $rows .= '<tr><td>' . nl2br(esc($l['label'])) . '</td><td class="r">' . esc($qty) . '</td><td class="r">' . eur($l['price']) . '</td><td class="r">' . eur($l['total']) . '</td></tr>';
     }
-    $tot = '<tr><td>Sous-total</td><td class="r">' . eur($t['subtotal']) . '</td></tr>';
+    $tot = '<tr><td>Sous-total HT</td><td class="r">' . eur($t['subtotal']) . '</td></tr>';
     if ($t['discount'] > 0) $tot .= '<tr><td>Remise</td><td class="r">− ' . eur($t['discount']) . '</td></tr>';
     if ($rate > 0) $tot .= '<tr><td>Total HT</td><td class="r">' . eur($t['ht']) . '</td></tr><tr><td>TVA ' . esc(rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ',')) . ' %</td><td class="r">' . eur($t['vat']) . '</td></tr>';
     $tot .= '<tr class="grand"><td>Total TTC</td><td class="r">' . eur($t['total']) . '</td></tr>';
@@ -216,7 +217,7 @@ function doc_html(array $d, bool $email = false): string {
 
     $doc = '<div class="page"><div class="head"><div><img class="logo" src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '"><h1>' . $title . '</h1><div class="num">N° ' . esc($d['number']) . '</div></div><div class="meta">' . $meta . '</div></div>'
         . '<div class="parties"><div><h4>Émetteur</h4>' . $seller . '</div><div><h4>Client</h4>' . $buyer . '</div></div>'
-        . '<table class="lines"><thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit.</th><th class="r">Total</th></tr></thead><tbody>' . $rows . '</tbody></table>'
+        . '<table class="lines"><thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit. HT</th><th class="r">Total HT</th></tr></thead><tbody>' . $rows . '</tbody></table>'
         . '<table class="tot">' . $tot . '</table><div class="foot">' . $foot . '</div></div>';
 
     if ($email) return '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>' . $css . '</style></head><body>' . $doc . '</body></html>';
