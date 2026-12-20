@@ -344,8 +344,9 @@ function moreDialog(d) {
 function sendDialog(d) {
   const label = d.type === 'invoice' ? 'facture' : 'devis';
   openDlg(`Envoyer ${d.number}`, `<div class="grid"><div class="full"><label>Destinataire</label><input id="s_to" type="email" value="${e(d.client?.email)}"></div>
-    <div class="full"><label>Message d'accompagnement</label><textarea id="s_msg" rows="5">Bonjour ${e(d.client?.name)},\n\nVeuillez trouver ci-dessous votre ${label} ${e(d.number)}.\n\nCordialement,\nCinnad'moun</textarea></div></div>`,
-    `<button class="btn ghost" id="s_pv">Aperçu de l'email</button><button class="btn" id="s_ok">Envoyer l'email</button>`);
+    <div class="full"><label>Message d'accompagnement</label><textarea id="s_msg" rows="5">Bonjour ${e(d.client?.name)},\n\nVeuillez trouver ci-joint votre ${label} ${e(d.number)} au format PDF.\n\nN'hésitez pas à nous contacter pour toute question.</textarea></div></div>`,
+    `<button class="btn ghost" id="s_pdf">Voir le PDF</button><button class="btn ghost" id="s_pv">Aperçu de l'email</button><button class="btn" id="s_ok">Envoyer l'email</button>`);
+  $('#s_pdf').onclick = () => window.open(`${API}?action=doc_view&pdf=1&id=${d.id}`, '_blank');
   $('#s_pv').onclick = () => window.open(`${API}?action=doc_view&email=1&id=${d.id}&msg=${encodeURIComponent($('#s_msg').value)}`, '_blank');
   $('#s_ok').onclick = async () => {
     const b = $('#s_ok'); b.disabled = true;

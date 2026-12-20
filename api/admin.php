@@ -322,6 +322,70 @@ function doc_email_html(array $d, string $msg = ''): string {
         . '</td></tr></table></td></tr></table></body></html>';
 }
 
+// ---------- PDF du devis / de la facture (pièce jointe de l'email) ----------
+function doc_pdf(array $d): string {
+    require_once __DIR__ . '/vendor/autoload.php';
+    $opt = new \Dompdf\Options();
+    $opt->set('isRemoteEnabled', true);
+    $opt->set('defaultFont', 'Helvetica');
+    $opt->set('tempDir', sys_get_temp_dir()); $opt->set('fontCache', sys_get_temp_dir());
+    $pdf = new \Dompdf\Dompdf($opt);
+    // même mise en page que le document (tableaux + styles en ligne), sans message ; fond blanc pour l'impression
+    $html = str_replace('#f4f1ea', '#ffffff', doc_email_html($d, ''));
+    $pdf->loadHtml($html, 'UTF-8');
+    $pdf->setPaper('A4', 'portrait');
+    $pdf->render();
+    return $pdf->output();
+}
+function doc_pdf_name(array $d): string { return ($d['type'] === 'invoice' ? 'Facture' : 'Devis') . '-' . preg_replace('/[^A-Za-z0-9_-]+/', '-', (string)$d['number']) . '.pdf'; }
+
+// ---------- Corps de l'email : message + récapitulatif + signature (le document est en pièce jointe PDF) ----------
+function doc_mail_html(array $d, string $msg = ''): string {
+    $s = settings(); $t = doc_totals($d, $s);
+    $isInv = $d['type'] === 'invoice';
+    $label = $isInv ? 'Facture' : 'Devis';
+    $brown = '#6B4E2B'; $cream = '#F5F1E8'; $gold = '#8B6F47';
+    $font = 'font-family:Helvetica,Arial,sans-serif;';
+    $recap = [['Numéro', esc($d['number'])], ['Date', esc(fr_date($d['date'], true))]];
+    if ($isInv && !empty($d['due_date'])) $recap[] = ['Échéance', esc(fr_date($d['due_date'], true))];
+    if (!$isInv && !empty($d['valid_until'])) $recap[] = ['Valable jusqu\'au', esc(fr_date($d['valid_until'], true))];
+    $rc = '';
+    foreach ($recap as [$k, $v]) $rc .= '<td style="padding:0 16px 0 0;font-size:12px;color:#777;' . $font . '">' . $k . '<br><strong style="font-size:14px;color:#2C2C2C">' . $v . '</strong></td>';
+    $greet = $msg !== '' ? '<p style="margin:0 0 20px;font-size:15px;line-height:1.7;color:#2C2C2C">' . nl2br(esc($msg)) . '</p>' : '';
+
+    $extra = '';
+    if ($isInv && $s['iban']) $extra = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px"><tr><td style="background:' . $cream . ';border-radius:8px;padding:14px 16px;font-size:13px;line-height:1.8;color:#2C2C2C">'
+        . '<strong style="color:' . $brown . '">Paiement par virement bancaire</strong><br>'
+        . ($s['account_holder'] ? 'Titulaire — ' . esc($s['account_holder']) . '<br>' : '')
+        . 'IBAN — ' . esc($s['iban']) . ($s['bic'] ? '<br>BIC — ' . esc($s['bic']) : '')
+        . ($s['transfer_note'] ? '<br><em>' . esc($s['transfer_note']) . '</em>' : '') . '</td></tr></table>';
+    if (!$isInv) $extra = '<p style="margin:18px 0 0;font-size:13px;line-height:1.6;color:#444">Pour accepter ce devis, répondez simplement à cet email avec la mention « Bon pour accord ».</p>';
+
+    $contact = array_filter([
+        $s['phone'] ? '📞 <a href="tel:' . esc(preg_replace('/\s+/', '', $s['phone'])) . '" style="color:' . $brown . ';text-decoration:none">' . esc($s['phone']) . '</a>' : '',
+        $s['email'] ? '✉️ <a href="mailto:' . esc($s['email']) . '" style="color:' . $brown . ';text-decoration:none">' . esc($s['email']) . '</a>' : '',
+        '🌐 <a href="https://cinnadmoun.re" style="color:' . $brown . ';text-decoration:none">cinnadmoun.re</a>',
+    ]);
+    $legal = array_filter([trim($s['legal_name'] . ($s['legal_form'] ? ', ' . $s['legal_form'] : '')), $s['siret'] ? 'SIRET ' . $s['siret'] : '', $s['rcs'], $s['vat_number'] ? 'N° TVA ' . $s['vat_number'] : '']);
+    $pre = $label . ' ' . $d['number'] . ' · ' . number_format($t['total'], 2, ',', ' ') . ' € TTC';
+
+    return '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc($label . ' ' . $d['number']) . '</title></head>'
+        . '<body style="margin:0;padding:0;background:#f4f1ea;' . $font . '"><div style="display:none;max-height:0;overflow:hidden;opacity:0">' . esc($pre) . '</div>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea"><tr><td align="center" style="padding:24px 12px">'
+        . '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">'
+        . '<tr><td align="center" style="padding:26px 24px 18px;border-bottom:4px solid ' . $brown . '"><img src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '" height="76" style="display:block;height:76px;width:auto;border:0;margin:0 auto"></td></tr>'
+        . '<tr><td style="padding:28px 32px 6px;' . $font . '">' . $greet
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' . $cream . ';border-radius:8px"><tr><td style="padding:14px 16px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>' . $rc . '</tr></table></td>'
+        . '<td align="right" style="padding:14px 16px;font-size:12px;color:#777;' . $font . '">Total TTC<br><strong style="font-size:20px;color:' . $brown . '">' . eur($t['total']) . '</strong></td></tr></table>'
+        . '<p style="margin:16px 0 0;font-size:13px;color:#444">📎 Votre ' . strtolower($label) . ' est jointe à cet email au format PDF.</p>' . $extra . '</td></tr>'
+        // Signature
+        . '<tr><td style="padding:22px 32px 28px;' . $font . '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e8e2d4"><tr><td style="padding-top:18px;font-size:14px;line-height:1.7;color:#2C2C2C">'
+        . 'Cordialement,<br><strong style="color:' . $brown . ';font-size:15px">L\'équipe ' . esc($s['business_name']) . '</strong><br><span style="color:#777;font-size:13px">Service commercial &amp; relation client</span>'
+        . '<div style="margin-top:10px;font-size:13px;line-height:1.9">' . implode('<br>', $contact) . '</div></td></tr></table></td></tr>'
+        . '<tr><td align="center" style="background:' . $brown . ';padding:16px 20px;font-size:11px;line-height:1.6;color:#d9cbb0;' . $font . '">' . ($legal ? esc(implode(' — ', $legal)) : '') . '</td></tr>'
+        . '</table></td></tr></table></body></html>';
+}
+
 // ---------- Actions ----------
 try {
 switch ($action) {
@@ -582,8 +646,13 @@ case 'doc_convert':
 case 'doc_view':
     $d = find_doc((string)($_GET['id'] ?? ''));
     if (!$d) { http_response_code(404); exit('Document introuvable'); }
+    if (isset($_GET['pdf'])) {   // ?pdf=1 : téléchargement du PDF tel qu'il est joint à l'email
+        $out = doc_pdf($d);
+        header('Content-Type: application/pdf'); header('Content-Disposition: inline; filename="' . doc_pdf_name($d) . '"'); header('Content-Length: ' . strlen($out));
+        echo $out; exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
-    echo isset($_GET['email']) ? doc_email_html($d, trim((string)($_GET['msg'] ?? ''))) : doc_html($d);   // ?email=1 : aperçu de l'email envoyé au client
+    echo isset($_GET['email']) ? doc_mail_html($d, trim((string)($_GET['msg'] ?? ''))) : doc_html($d);   // ?email=1 : aperçu du corps de l'email
     exit;
 
 case 'doc_send':
@@ -593,10 +662,12 @@ case 'doc_send':
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) json_out(400, ['error' => 'Adresse email invalide ou manquante sur la fiche client']);
     $label = $d['type'] === 'invoice' ? 'Facture' : 'Devis';
     $msg = trim((string)($body['message'] ?? ''));
-    $html = doc_email_html($d, $msg);
+    $html = doc_mail_html($d, $msg);
+    try { $pdf = doc_pdf($d); } catch (Throwable $e) { app_log('PDF ECHEC ' . $e->getMessage()); json_out(500, ['error' => 'Impossible de générer le PDF (voir api/logs/app.log)']); }
+    $att = [['filename' => doc_pdf_name($d), 'content' => base64_encode($pdf)]];
     // Copie cachée (Cci) à l'adresse de l'entreprise à chaque envoi
     $copy = filter_var(settings()['email'], FILTER_VALIDATE_EMAIL) ? settings()['email'] : (string)(cfg()['merchant_email'] ?? '');
-    if (!send_mail($to, "$label {$d['number']} - " . settings()['business_name'], $html, $copy)) json_out(502, ['error' => 'Envoi impossible (voir api/logs/app.log)']);
+    if (!send_mail($to, "$label {$d['number']} - " . settings()['business_name'], $html, $copy, $att)) json_out(502, ['error' => 'Envoi impossible (voir api/logs/app.log)']);
     app_log("ADMIN {$d['number']} envoyé à $to");
     store_update('documents', function (array $list) use ($d) {
         foreach ($list as &$x) if ($x['id'] === $d['id']) { $x['sent_at'] = date('c'); if ($x['type'] === 'quote' && $x['status'] === 'brouillon') $x['status'] = 'envoye'; }
