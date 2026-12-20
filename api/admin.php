@@ -590,7 +590,9 @@ case 'doc_send':
     $label = $d['type'] === 'invoice' ? 'Facture' : 'Devis';
     $msg = trim((string)($body['message'] ?? ''));
     $html = doc_email_html($d, $msg);
-    if (!send_mail($to, "$label {$d['number']} - " . settings()['business_name'], $html)) json_out(502, ['error' => 'Envoi impossible (voir api/logs/app.log)']);
+    // Copie cachée (Cci) à l'adresse de l'entreprise à chaque envoi
+    $copy = filter_var(settings()['email'], FILTER_VALIDATE_EMAIL) ? settings()['email'] : (string)(cfg()['merchant_email'] ?? '');
+    if (!send_mail($to, "$label {$d['number']} - " . settings()['business_name'], $html, $copy)) json_out(502, ['error' => 'Envoi impossible (voir api/logs/app.log)']);
     app_log("ADMIN {$d['number']} envoyé à $to");
     store_update('documents', function (array $list) use ($d) {
         foreach ($list as &$x) if ($x['id'] === $d['id']) { $x['sent_at'] = date('c'); if ($x['type'] === 'quote' && $x['status'] === 'brouillon') $x['status'] = 'envoye'; }

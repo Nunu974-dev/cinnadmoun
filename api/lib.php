@@ -77,7 +77,7 @@ function stripe_verify_webhook(string $payload, string $header, string $secret, 
 }
 
 // ---------- Resend ----------
-function send_mail(string $to, string $subject, string $html): bool {
+function send_mail(string $to, string $subject, string $html, string $bcc = ''): bool {
     $ch = curl_init('https://api.resend.com/emails');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
@@ -85,7 +85,7 @@ function send_mail(string $to, string $subject, string $html): bool {
         CURLOPT_POST           => true,
         CURLOPT_USERAGENT      => 'cinnadmoun-site/1.0',
         CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . cfg()['resend_api_key'], 'Content-Type: application/json'],
-        CURLOPT_POSTFIELDS     => json_encode(['from' => cfg()['from'], 'to' => [$to], 'subject' => $subject, 'html' => $html], JSON_UNESCAPED_UNICODE),
+        CURLOPT_POSTFIELDS     => json_encode(['from' => cfg()['from'], 'to' => [$to], 'subject' => $subject, 'html' => $html] + ($bcc !== '' && strcasecmp($bcc, $to) !== 0 ? ['bcc' => [$bcc]] : []), JSON_UNESCAPED_UNICODE),
     ]);
     $res  = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
