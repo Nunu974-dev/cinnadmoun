@@ -60,7 +60,7 @@ function settings(): array {
         'business_name' => "Cinnad'moun", 'legal_name' => 'Pizza Club', 'address' => "43 rue du Four à Chaux\n97410 Saint-Pierre",
         'siret' => '88242155500013', 'legal_form' => 'SAS au capital de 1 000 €', 'rcs' => 'RCS Saint-Pierre 882 421 555', 'vat_number' => 'FR41882421555',
         'phone' => '+262 692 37 72 43', 'email' => 'contact@cinnadmoun.re',
-        'vat_rate' => 8.5, 'vat_mention' => '',
+        'vat_rate' => 2.1, 'vat_mention' => '',
         'iban' => '', 'bic' => '', 'account_holder' => 'S.A.S. PIZZA CLUB', 'transfer_note' => "Merci d'indiquer le numéro de la facture dans le libellé du virement.",
         'quote_validity_days' => 30, 'payment_terms' => 'Paiement à réception de facture',
         'footer' => '',
@@ -435,6 +435,22 @@ case 'doc_status':
     });
     if ($err) json_out(400, ['error' => $err]);
     if (!$saved) json_out(404, ['error' => 'Document introuvable']);
+    json_out(200, ['doc' => $saved]);
+
+case 'doc_fix_vat':   // Correction d'une erreur de taux sur une facture émise mais non payée (seul le taux change)
+    $id = (string)($body['id'] ?? ''); $rate = (float)str_replace(',', '.', (string)($body['vat_rate'] ?? ''));
+    if ($rate < 0 || $rate > 100) json_out(400, ['error' => 'Taux de TVA invalide']);
+    $err = null; $saved = null;
+    store_update('documents', function (array $list) use ($id, $rate, &$err, &$saved) {
+        foreach ($list as &$d) if (($d['id'] ?? '') === $id) {
+            if ($d['type'] !== 'invoice' || ($d['status'] ?? '') !== 'emise') { $err = 'Seule une facture émise et non payée peut être corrigée'; return $list; }
+            $d['vat_rate_previous'] = $d['vat_rate'] ?? null; $d['vat_rate'] = $rate; $d['updated'] = date('c'); $saved = $d;
+        }
+        return $list;
+    });
+    if ($err) json_out(409, ['error' => $err]);
+    if (!$saved) json_out(404, ['error' => 'Document introuvable']);
+    $saved['totals'] = doc_totals($saved, settings());
     json_out(200, ['doc' => $saved]);
 
 case 'doc_delete':

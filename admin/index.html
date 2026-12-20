@@ -323,8 +323,12 @@ function moreDialog(d) {
   const locked = isInv || d.converted_to;
   openDlg(d.number, `<div class="grid"><div><label>Statut</label><select id="m_st">${sts.map(s => `<option value="${s}" ${d.status === s ? 'selected' : ''}>${docTag[s][1]}</option>`).join('')}</select></div></div>
     ${isInv ? '<p class="mut">Une facture émise ne peut plus être modifiée ni supprimée (numérotation continue obligatoire). Pour corriger : passez-la en « Annulée » et créez-en une nouvelle.</p>' : ''}`,
-    `${!isInv && !d.converted_to ? '<button class="btn danger" id="m_del">Supprimer</button><button class="btn ghost" id="m_edit">Modifier</button><button class="btn ghost" id="m_conv">Transformer en facture</button>' : ''}<button class="btn" id="m_ok">Enregistrer le statut</button>`);
+    `${isInv && d.status === 'emise' ? '<button class="btn ghost" id="m_vat">Corriger le taux de TVA</button>' : ''}${!isInv && !d.converted_to ? '<button class="btn danger" id="m_del">Supprimer</button><button class="btn ghost" id="m_edit">Modifier</button><button class="btn ghost" id="m_conv">Transformer en facture</button>' : ''}<button class="btn" id="m_ok">Enregistrer le statut</button>`);
   $('#m_ok').onclick = () => run(async () => { await api('doc_status', { id: d.id, status: $('#m_st').value }); $('#dlg').close(); go(d.type); });
+  if (isInv && d.status === 'emise') $('#m_vat').onclick = () => {
+    const r = prompt(`Nouveau taux de TVA (%) pour la facture ${d.number} (actuel : ${d.vat_rate ?? S.settings.vat_rate} %). Seul le taux change, les prix HT restent identiques.`, '2.1');
+    if (r !== null && r.trim() !== '') run(async () => { await api('doc_fix_vat', { id: d.id, vat_rate: r }); $('#dlg').close(); go(d.type); });
+  };
   if (!locked) {
     $('#m_edit').onclick = () => { $('#dlg').close(); docEditor('quote', d); };
     $('#m_del').onclick = () => confirm(`Supprimer le devis ${d.number} ?`) && run(async () => { await api('doc_delete', { id: d.id }); $('#dlg').close(); go('quote'); });
