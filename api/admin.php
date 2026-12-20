@@ -208,17 +208,17 @@ function doc_html(array $d, bool $email = false): string {
     if ($legal) $foot .= '<p class="small legal">' . esc(implode(' — ', $legal)) . '</p>';
 
     $css = 'body{font-family:Helvetica,Arial,sans-serif;color:#2C2C2C;margin:0;background:#f4f1ea}.page{max-width:780px;margin:0 auto;background:#fff;padding:40px 44px}'
-        . 'table{width:100%;border-collapse:collapse}.head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:30px;letter-spacing:3px;color:#6B4E2B}'
-        . '.logo{display:block;height:64px;width:auto;margin:0 0 14px -6px}.num{font-size:15px;margin-top:4px}.meta div{font-size:13px;margin-top:3px}.meta span{color:#777;display:inline-block;min-width:110px}'
-        . '.parties{display:flex;gap:30px;margin:28px 0;font-size:13px;line-height:1.55}.parties>div{flex:1}.parties h4{margin:0 0 6px;color:#8B6F47;font-size:11px;letter-spacing:1.5px;text-transform:uppercase}'
+        . 'table{width:100%;border-collapse:collapse}.head{width:100%}.head td{vertical-align:top}.head td.meta{text-align:right}h1{margin:0;font-size:30px;letter-spacing:3px;color:#6B4E2B}'
+        . '.logo{display:block;height:64px;width:auto;margin:0 0 14px 0}.num{font-size:15px;margin-top:4px}.meta div{font-size:13px;margin-top:3px}.meta span{color:#777;display:inline-block;min-width:110px}'
+        . '.parties{width:100%;margin:28px 0;font-size:13px;line-height:1.55}.parties td{vertical-align:top;width:50%;padding-right:20px}.parties h4{margin:0 0 6px;color:#8B6F47;font-size:11px;letter-spacing:1.5px;text-transform:uppercase}'
         . '.lines th{background:#F5F1E8;text-align:left;font-size:12px;padding:8px;color:#6B4E2B}.lines td{padding:9px 8px;border-bottom:1px solid #eee;font-size:13px;vertical-align:top}.r{text-align:right}.lines th.r{text-align:right}'
         . '.tot{width:300px;margin:18px 0 0 auto;font-size:13px}.tot td{padding:5px 8px}.tot .grand td{font-weight:bold;font-size:15px;border-top:2px solid #6B4E2B}'
         . '.pay{background:#F5F1E8;border-radius:6px;padding:12px 14px;margin:14px 0;line-height:1.7}.legal{margin-top:26px;padding-top:10px;border-top:1px solid #eee;text-align:center}.foot{margin-top:30px;font-size:12px;line-height:1.6;color:#444}.small{color:#888;font-size:11px}.sign{margin-top:26px;border:1px dashed #bbb;height:90px;padding:8px}'
         . '.bar{max-width:780px;margin:0 auto;padding:12px 0;text-align:right}.bar button{background:#6B4E2B;color:#fff;border:0;padding:10px 18px;border-radius:6px;font-size:14px;cursor:pointer}'
         . '@media print{body{background:#fff}.bar{display:none}.page{padding:0;max-width:none}}';
 
-    $doc = '<div class="page"><div class="head"><div><img class="logo" src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '"><h1>' . $title . '</h1><div class="num">N° ' . esc($d['number']) . '</div></div><div class="meta">' . $meta . '</div></div>'
-        . '<div class="parties"><div><h4>Émetteur</h4>' . $seller . '</div><div><h4>Client</h4>' . $buyer . '</div></div>'
+    $doc = '<div class="page"><table class="head"><tr><td><img class="logo" src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '"><h1>' . $title . '</h1><div class="num">N° ' . esc($d['number']) . '</div></td><td class="meta">' . $meta . '</td></tr></table>'
+        . '<table class="parties"><tr><td><h4>Émetteur</h4>' . $seller . '</td><td><h4>Client</h4>' . $buyer . '</td></tr></table>'
         . '<table class="lines"><thead><tr><th>Désignation</th><th class="r">Qté</th><th class="r">Prix unit. HT</th><th class="r">Total HT</th></tr></thead><tbody>' . $rows . '</tbody></table>'
         . '<table class="tot">' . $tot . '</table><div class="foot">' . $foot . '</div></div>';
 
@@ -339,10 +339,12 @@ function doc_pdf(array $d): string {
     $opt->set('fontCache', is_writable($cache) ? $cache : sys_get_temp_dir());
     $opt->set('chroot', dirname(__DIR__));
     $pdf = new \Dompdf\Dompdf($opt);
-    // Même mise en page que l'email (tableaux + styles en ligne), sans message ; fond blanc ; logo intégré (pas de téléchargement distant)
-    $html = str_replace('#f4f1ea', '#ffffff', doc_email_html($d, ''));
+    // Exactement le même document que « Voir / PDF » (doc_html), sans la barre d'impression ; logo intégré (pas de téléchargement distant)
+    $html = doc_html($d, true);
     $logo = dirname(__DIR__) . '/img/Logo.png';
     if (is_file($logo)) $html = str_replace('https://cinnadmoun.re/img/Logo.png', 'data:image/png;base64,' . base64_encode(file_get_contents($logo)), $html);
+    $html = str_replace('.page{max-width:780px;margin:0 auto;background:#fff;padding:40px 44px}', '@page{margin:34pt 38pt}.page{padding:0}', $html);
+    $html = str_replace('background:#f4f1ea', 'background:#fff', $html);
     $pdf->loadHtml($html, 'UTF-8');
     $pdf->setPaper('A4', 'portrait');
     $pdf->render();
