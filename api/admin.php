@@ -68,6 +68,8 @@ function settings(): array {
     $saved = store_read('settings');
     // Un réglage enregistré vide ne doit pas effacer l'identité de l'émetteur
     foreach (['business_name', 'legal_name', 'legal_form', 'account_holder', 'transfer_note', 'address', 'siret', 'rcs', 'vat_number'] as $k) if (trim((string)($saved[$k] ?? '')) === '') unset($saved[$k]);
+    // Ancien numéro (fabrication) enregistré avant le changement : on applique le numéro du service commercial
+    if (preg_replace('/\D+/', '', (string)($saved['phone'] ?? '')) === '262692377243') unset($saved['phone']);
     return array_merge($defaults, $saved);
 }
 
