@@ -261,7 +261,7 @@ function doc_email_html(array $d, string $msg = ''): string {
     $recap_html = '';
     foreach ($recap as [$k, $v]) $recap_html .= '<td style="padding:0 14px 0 0;font-size:12px;color:#777;' . $font . '">' . $k . '<br><strong style="font-size:14px;color:#2C2C2C">' . $v . '</strong></td>';
 
-    $greet = $msg !== '' ? '<p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#2C2C2C">' . nl2br(esc($msg)) . '</p>' : '';
+    $greet = $msg !== '' ? '<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#2C2C2C">' . nl2br(esc($msg)) . '</p>' : '';
 
     $buyer = '<strong>' . esc($c['name'] ?? '') . '</strong>';
     if (!empty($c['company'])) $buyer .= '<br>' . esc($c['company']);
@@ -296,11 +296,15 @@ function doc_email_html(array $d, string $msg = ''): string {
         . '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' . esc($pre) . '</div>'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea"><tr><td align="center" style="padding:24px 12px">'
         . '<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#ffffff;border-radius:12px;overflow:hidden">'
-        // En-tête
+        // Cadre 1 : logo + message
         . '<tr><td align="center" style="background:#ffffff;padding:26px 24px 18px;border-bottom:4px solid ' . $brown . '"><img src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '" height="80" style="display:block;height:80px;width:auto;border:0;margin:0 auto"></td></tr>'
+        . ($greet !== '' ? '<tr><td style="padding:26px 32px 8px;' . $font . '">' . $greet . '</td></tr>' : '')
+        . '</table><div style="height:16px;line-height:16px;font-size:0">&nbsp;</div>'
+        // Cadre 2 : la facture / le devis
+        . '<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#ffffff;border-radius:12px;overflow:hidden">'
         . '<tr><td style="background:' . $gold . ';padding:10px 24px;text-align:center;font-size:12px;letter-spacing:3px;color:#ffffff;text-transform:uppercase;' . $font . '">' . esc($label) . ' ' . esc($d['number']) . '</td></tr>'
         // Corps
-        . '<tr><td style="padding:30px 32px;' . $font . '">' . $greet
+        . '<tr><td style="padding:30px 32px;' . $font . '">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' . $cream . ';border-radius:8px"><tr><td style="padding:14px 16px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>' . $recap_html . '</tr></table></td>'
         . '<td align="right" style="padding:14px 16px;font-size:12px;color:#777;' . $font . '">Total TTC<br><strong style="font-size:20px;color:' . $brown . '">' . eur($t['total']) . '</strong></td></tr></table>'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr>'
