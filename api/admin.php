@@ -579,7 +579,7 @@ case 'doc_view':
     $d = find_doc((string)($_GET['id'] ?? ''));
     if (!$d) { http_response_code(404); exit('Document introuvable'); }
     header('Content-Type: text/html; charset=utf-8');
-    echo doc_html($d);
+    echo isset($_GET['email']) ? doc_email_html($d, trim((string)($_GET['msg'] ?? ''))) : doc_html($d);   // ?email=1 : aperçu de l'email envoyé au client
     exit;
 
 case 'doc_send':

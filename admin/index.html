@@ -345,7 +345,8 @@ function sendDialog(d) {
   const label = d.type === 'invoice' ? 'facture' : 'devis';
   openDlg(`Envoyer ${d.number}`, `<div class="grid"><div class="full"><label>Destinataire</label><input id="s_to" type="email" value="${e(d.client?.email)}"></div>
     <div class="full"><label>Message d'accompagnement</label><textarea id="s_msg" rows="5">Bonjour ${e(d.client?.name)},\n\nVeuillez trouver ci-dessous votre ${label} ${e(d.number)}.\n\nCordialement,\nCinnad'moun</textarea></div></div>`,
-    `<button class="btn" id="s_ok">Envoyer l'email</button>`);
+    `<button class="btn ghost" id="s_pv">Aperçu de l'email</button><button class="btn" id="s_ok">Envoyer l'email</button>`);
+  $('#s_pv').onclick = () => window.open(`${API}?action=doc_view&email=1&id=${d.id}&msg=${encodeURIComponent($('#s_msg').value)}`, '_blank');
   $('#s_ok').onclick = async () => {
     const b = $('#s_ok'); b.disabled = true;
     await run(async () => { await api('doc_send', { id: d.id, to: $('#s_to').value, message: $('#s_msg').value }); $('#dlg').close(); toast('Email envoyé'); go(d.type); });
