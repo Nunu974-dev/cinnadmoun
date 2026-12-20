@@ -326,14 +326,23 @@ function doc_email_html(array $d, string $msg = ''): string {
 
 // ---------- PDF du devis / de la facture (pièce jointe de l'email) ----------
 function doc_pdf(array $d): string {
-    require_once __DIR__ . '/vendor/autoload.php';
+    $auto = __DIR__ . '/vendor/autoload.php';
+    if (!is_file($auto)) throw new RuntimeException('bibliothèque PDF absente du serveur (dossier api/vendor non déployé)');
+    require_once $auto;
+    // Cache des polices dans api/data (le dossier temporaire système n'est pas toujours accessible en hébergement mutualisé)
+    $cache = __DIR__ . '/data/pdf-cache';
+    if (!is_dir($cache)) { @mkdir($cache, 0755, true); @file_put_contents(__DIR__ . '/data/.htaccess', "Require all denied\n"); }
     $opt = new \Dompdf\Options();
-    $opt->set('isRemoteEnabled', true);
+    $opt->set('isRemoteEnabled', false);
     $opt->set('defaultFont', 'Helvetica');
-    $opt->set('tempDir', sys_get_temp_dir()); $opt->set('fontCache', sys_get_temp_dir());
+    $opt->set('tempDir', is_writable($cache) ? $cache : sys_get_temp_dir());
+    $opt->set('fontCache', is_writable($cache) ? $cache : sys_get_temp_dir());
+    $opt->set('chroot', dirname(__DIR__));
     $pdf = new \Dompdf\Dompdf($opt);
-    // même mise en page que le document (tableaux + styles en ligne), sans message ; fond blanc pour l'impression
+    // Même mise en page que l'email (tableaux + styles en ligne), sans message ; fond blanc ; logo intégré (pas de téléchargement distant)
     $html = str_replace('#f4f1ea', '#ffffff', doc_email_html($d, ''));
+    $logo = dirname(__DIR__) . '/img/Logo.png';
+    if (is_file($logo)) $html = str_replace('https://cinnadmoun.re/img/Logo.png', 'data:image/png;base64,' . base64_encode(file_get_contents($logo)), $html);
     $pdf->loadHtml($html, 'UTF-8');
     $pdf->setPaper('A4', 'portrait');
     $pdf->render();
@@ -649,7 +658,7 @@ case 'doc_view':
     $d = find_doc((string)($_GET['id'] ?? ''));
     if (!$d) { http_response_code(404); exit('Document introuvable'); }
     if (isset($_GET['pdf'])) {   // ?pdf=1 : téléchargement du PDF tel qu'il est joint à l'email
-        $out = doc_pdf($d);
+        try { $out = doc_pdf($d); } catch (Throwable $e) { http_response_code(500); header('Content-Type: text/plain; charset=utf-8'); exit('Impossible de générer le PDF : ' . $e->getMessage()); }
         header('Content-Type: application/pdf'); header('Content-Disposition: inline; filename="' . doc_pdf_name($d) . '"'); header('Content-Length: ' . strlen($out));
         echo $out; exit;
     }
@@ -665,7 +674,7 @@ case 'doc_send':
     $label = $d['type'] === 'invoice' ? 'Facture' : 'Devis';
     $msg = trim((string)($body['message'] ?? ''));
     $html = doc_mail_html($d, $msg);
-    try { $pdf = doc_pdf($d); } catch (Throwable $e) { app_log('PDF ECHEC ' . $e->getMessage()); json_out(500, ['error' => 'Impossible de générer le PDF (voir api/logs/app.log)']); }
+    try { $pdf = doc_pdf($d); } catch (Throwable $e) { app_log('PDF ECHEC ' . $e->getMessage()); json_out(500, ['error' => 'Impossible de générer le PDF : ' . $e->getMessage()]); }
     $att = [['filename' => doc_pdf_name($d), 'content' => base64_encode($pdf)]];
     // Copie cachée (Cci) à l'adresse de l'entreprise à chaque envoi
     $copy = filter_var(settings()['email'], FILTER_VALIDATE_EMAIL) ? settings()['email'] : (string)(cfg()['merchant_email'] ?? '');

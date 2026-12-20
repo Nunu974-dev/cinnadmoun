@@ -343,10 +343,16 @@ function moreDialog(d) {
 
 function sendDialog(d) {
   const label = d.type === 'invoice' ? 'facture' : 'devis';
+  const st = S.settings || {};
+  const pdfName = `${d.type === 'invoice' ? 'Facture' : 'Devis'}-${String(d.number).replace(/[^A-Za-z0-9_-]+/g, '-')}.pdf`;
+  const pdfUrl = `${API}?action=doc_view&pdf=1&id=${d.id}`;
   openDlg(`Envoyer ${d.number}`, `<div class="grid"><div class="full"><label>Destinataire</label><input id="s_to" type="email" value="${e(d.client?.email)}"></div>
-    <div class="full"><label>Message d'accompagnement</label><textarea id="s_msg" rows="5">Bonjour ${e(d.client?.name)},\n\nVeuillez trouver ci-joint votre ${label} ${e(d.number)} au format PDF.\n\nN'hésitez pas à nous contacter pour toute question.</textarea></div></div>`,
-    `<button class="btn ghost" id="s_pdf">Voir le PDF</button><button class="btn ghost" id="s_pv">Aperçu de l'email</button><button class="btn" id="s_ok">Envoyer l'email</button>`);
-  $('#s_pdf').onclick = () => window.open(`${API}?action=doc_view&pdf=1&id=${d.id}`, '_blank');
+    <div class="full"><label>Message d'accompagnement <span class="mut">(haut de l'email)</span></label><textarea id="s_msg" rows="5">Bonjour ${e(d.client?.name)},\n\nVeuillez trouver ci-joint votre ${label} ${e(d.number)} au format PDF.\n\nN'hésitez pas à nous contacter pour toute question.</textarea></div>
+    <div class="full"><label>Signature <span class="mut">(ajoutée automatiquement)</span></label>
+      <div style="border:1px solid #e4ddd0;border-radius:8px;padding:12px 14px;background:#fbf9f4;font-size:13px;line-height:1.7">Cordialement,<br><b style="color:#6B4E2B">L'équipe ${e(st.business_name || "Cinnad'moun")}</b><br><span class="mut">Service commercial &amp; relation client</span><br>📞 ${e(st.phone)} &nbsp; ✉️ ${e(st.email)} &nbsp; 🌐 cinnadmoun.re</div></div>
+    <div class="full"><label>Pièce jointe</label>
+      <a href="${pdfUrl}" target="_blank" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #e4ddd0;border-radius:8px;padding:9px 14px;background:#fff;color:#2C2C2C;text-decoration:none;font-size:13px">📎 <b>${e(pdfName)}</b> <span class="mut">· ouvrir le PDF</span></a></div></div>`,
+    `<button class="btn ghost" id="s_pv">Aperçu de l'email</button><button class="btn" id="s_ok">Envoyer l'email</button>`);
   $('#s_pv').onclick = () => window.open(`${API}?action=doc_view&email=1&id=${d.id}&msg=${encodeURIComponent($('#s_msg').value)}`, '_blank');
   $('#s_ok').onclick = async () => {
     const b = $('#s_ok'); b.disabled = true;
