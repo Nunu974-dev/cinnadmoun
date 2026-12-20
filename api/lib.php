@@ -305,7 +305,7 @@ function customer_email_html(array $d): string {
     . '<li>Conservez cet email comme preuve de commande</li></ul></div></div>'
     . '<div style="background:#3E2723;padding:26px 20px;text-align:center;"><p style="color:#D4A574;font-size:17px;margin:0 0 8px;font-weight:bold;">L\'équipe Cinnad\'moun</p>'
     . '<p style="color:#D7CCC8;font-size:12px;margin:4px 0;">📧 <a href="mailto:contact@cinnadmoun.re" style="color:#D4A574;text-decoration:none;">contact@cinnadmoun.re</a></p>'
-    . '<p style="color:#D7CCC8;font-size:12px;margin:4px 0;">📱 +262 692 37 72 43</p></div></div></body></html>';
+    . '<p style="color:#D7CCC8;font-size:12px;margin:4px 0;">📱 +262 692 63 03 64</p></div></div></body></html>';
 }
 
 function tally_html(array $order): string {

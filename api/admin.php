@@ -59,7 +59,7 @@ function settings(): array {
     $defaults = [
         'business_name' => "Cinnad'moun", 'legal_name' => 'Pizza Club', 'address' => "43 rue du Four à Chaux\n97410 Saint-Pierre",
         'siret' => '88242155500013', 'legal_form' => 'SAS au capital de 1 000 €', 'rcs' => 'RCS Saint-Pierre 882 421 555', 'vat_number' => 'FR41882421555',
-        'phone' => '+262 692 37 72 43', 'email' => 'contact@cinnadmoun.re',
+        'phone' => '+262 692 63 03 64', 'email' => 'contact@cinnadmoun.re',
         'vat_rate' => 2.1, 'vat_mention' => '',
         'iban' => '', 'bic' => '', 'account_holder' => 'S.A.S. PIZZA CLUB', 'transfer_note' => "Merci d'indiquer le numéro de la facture dans le libellé du virement.",
         'quote_validity_days' => 30, 'payment_terms' => 'Paiement à réception de facture',
