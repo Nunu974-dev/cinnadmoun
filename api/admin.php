@@ -225,6 +225,99 @@ function doc_html(array $d, bool $email = false): string {
         . esc($d['number']) . '</title><style>' . $css . '</style></head><body><div class="bar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div>' . $doc . '</body></html>';
 }
 
+// ---------- Email envoyé au client : mise en page compatible Gmail / Outlook (tableaux + styles en ligne) ----------
+function doc_email_html(array $d, string $msg = ''): string {
+    $s = settings(); $t = doc_totals($d, $s);
+    $rate = (float)($d['vat_rate'] ?? $s['vat_rate']);
+    $isInv = $d['type'] === 'invoice';
+    $label = $isInv ? 'Facture' : 'Devis';
+    $c = $d['client'] ?? [];
+    $brown = '#6B4E2B'; $cream = '#F5F1E8'; $gold = '#8B6F47';
+    $font = "font-family:Helvetica,Arial,sans-serif;";
+    $rate_txt = rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ',');
+
+    $rows = '';
+    foreach ($t['lines'] as $l) {
+        $qty = rtrim(rtrim(number_format($l['qty'], 2, ',', ''), '0'), ',');
+        $rows .= '<tr><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:14px;color:#2C2C2C">' . nl2br(esc($l['label'])) . '</td>'
+            . '<td align="right" style="padding:10px 8px;border-bottom:1px solid #eee;font-size:14px;color:#2C2C2C">' . esc($qty) . '</td>'
+            . '<td align="right" style="padding:10px 8px;border-bottom:1px solid #eee;font-size:14px;color:#2C2C2C;white-space:nowrap">' . eur($l['price']) . '</td>'
+            . '<td align="right" style="padding:10px 8px;border-bottom:1px solid #eee;font-size:14px;color:#2C2C2C;white-space:nowrap">' . eur($l['total']) . '</td></tr>';
+    }
+    $tr = function (string $a, string $b, bool $bold = false) use ($brown) {
+        $st = $bold ? "padding:10px 8px;font-size:16px;font-weight:bold;color:$brown;border-top:2px solid $brown" : 'padding:4px 8px;font-size:14px;color:#444';
+        return '<tr><td style="' . $st . '">' . $a . '</td><td align="right" style="' . $st . ';white-space:nowrap">' . $b . '</td></tr>';
+    };
+    $tot = $tr('Sous-total HT', eur($t['subtotal']));
+    if ($t['discount'] > 0) $tot .= $tr('Remise', '− ' . eur($t['discount']));
+    if ($rate > 0) $tot .= $tr('Total HT', eur($t['ht'])) . $tr('TVA ' . esc($rate_txt) . ' %', eur($t['vat']));
+    $tot .= $tr('Total TTC', eur($t['total']), true);
+    if ($t['deposit_paid'] > 0) $tot .= $tr('Acompte déjà réglé', '− ' . eur($t['deposit_paid'])) . $tr($isInv ? 'Reste à payer' : 'Reste à régler', eur($t['due']), true);
+
+    // Bandeau récapitulatif
+    $recap = [['Numéro', esc($d['number'])], ['Date', esc(fr_date($d['date'], true))]];
+    if ($isInv && !empty($d['due_date'])) $recap[] = ['Échéance', esc(fr_date($d['due_date'], true))];
+    if (!$isInv && !empty($d['valid_until'])) $recap[] = ['Valable jusqu\'au', esc(fr_date($d['valid_until'], true))];
+    $recap_html = '';
+    foreach ($recap as [$k, $v]) $recap_html .= '<td style="padding:0 14px 0 0;font-size:12px;color:#777;' . $font . '">' . $k . '<br><strong style="font-size:14px;color:#2C2C2C">' . $v . '</strong></td>';
+
+    $greet = $msg !== '' ? '<p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#2C2C2C">' . nl2br(esc($msg)) . '</p>' : '';
+
+    $buyer = '<strong>' . esc($c['name'] ?? '') . '</strong>';
+    if (!empty($c['company'])) $buyer .= '<br>' . esc($c['company']);
+    if (!empty($c['address'])) $buyer .= '<br>' . nl2br(esc($c['address']));
+    $seller = '<strong>' . esc($s['business_name']) . '</strong>';
+    if ($s['address']) $seller .= '<br>' . nl2br(esc($s['address']));
+
+    $notes = '';
+    if (!empty($d['notes'])) $notes .= '<p style="margin:18px 0 0;font-size:13px;line-height:1.6;color:#444">' . nl2br(esc($d['notes'])) . '</p>';
+    if ($rate <= 0 && $s['vat_mention']) $notes .= '<p style="margin:12px 0 0;font-size:13px;color:#444">' . esc($s['vat_mention']) . '</p>';
+    if ($isInv) {
+        if ($s['payment_terms']) $notes .= '<p style="margin:14px 0 0;font-size:13px;color:#444"><strong>Conditions de paiement :</strong> ' . esc($s['payment_terms']) . '</p>';
+        if ($s['iban']) $notes .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr><td style="background:' . $cream . ';border-radius:8px;padding:14px 16px;font-size:13px;line-height:1.8;color:#2C2C2C">'
+            . '<strong style="color:' . $brown . '">Paiement par virement bancaire</strong><br>'
+            . ($s['account_holder'] ? 'Titulaire — ' . esc($s['account_holder']) . '<br>' : '')
+            . 'IBAN — ' . esc($s['iban']) . ($s['bic'] ? '<br>BIC — ' . esc($s['bic']) : '')
+            . ($s['transfer_note'] ? '<br><em>' . esc($s['transfer_note']) . '</em>' : '') . '</td></tr></table>';
+    } else {
+        $notes .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr><td style="background:' . $cream . ';border-radius:8px;padding:14px 16px;font-size:13px;line-height:1.6;color:#2C2C2C">'
+            . '<strong style="color:' . $brown . '">Pour accepter ce devis</strong><br>Répondez simplement à cet email avec la mention « Bon pour accord ».</td></tr></table>';
+    }
+
+    $legal = array_filter([
+        trim($s['legal_name'] . ($s['legal_form'] ? ', ' . $s['legal_form'] : '')),
+        $s['siret'] ? 'SIRET ' . $s['siret'] : '', $s['rcs'], $s['vat_number'] ? 'N° TVA ' . $s['vat_number'] : '',
+    ]);
+    $contact = array_filter([$s['phone'] ? esc($s['phone']) : '', $s['email'] ? '<a href="mailto:' . esc($s['email']) . '" style="color:#E8D9BF;text-decoration:none">' . esc($s['email']) . '</a>' : '']);
+
+    $pre = $label . ' ' . $d['number'] . ' · ' . number_format($t['total'], 2, ',', ' ') . ' € TTC';
+    return '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc($label . ' ' . $d['number']) . '</title></head>'
+        . '<body style="margin:0;padding:0;background:#f4f1ea;' . $font . '">'
+        . '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' . esc($pre) . '</div>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea"><tr><td align="center" style="padding:24px 12px">'
+        . '<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#ffffff;border-radius:12px;overflow:hidden">'
+        // En-tête
+        . '<tr><td align="center" style="background:#ffffff;padding:26px 24px 18px;border-bottom:4px solid ' . $brown . '"><img src="https://cinnadmoun.re/img/Logo.png" alt="' . esc($s['business_name']) . '" height="80" style="display:block;height:80px;width:auto;border:0;margin:0 auto"></td></tr>'
+        . '<tr><td style="background:' . $gold . ';padding:10px 24px;text-align:center;font-size:12px;letter-spacing:3px;color:#ffffff;text-transform:uppercase;' . $font . '">' . esc($label) . ' ' . esc($d['number']) . '</td></tr>'
+        // Corps
+        . '<tr><td style="padding:30px 32px;' . $font . '">' . $greet
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' . $cream . ';border-radius:8px"><tr><td style="padding:14px 16px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>' . $recap_html . '</tr></table></td>'
+        . '<td align="right" style="padding:14px 16px;font-size:12px;color:#777;' . $font . '">Total TTC<br><strong style="font-size:20px;color:' . $brown . '">' . eur($t['total']) . '</strong></td></tr></table>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr>'
+        . '<td valign="top" width="50%" style="font-size:13px;line-height:1.6;color:#2C2C2C;padding-right:10px"><span style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:' . $gold . '">Émetteur</span><br>' . $seller . '</td>'
+        . '<td valign="top" width="50%" style="font-size:13px;line-height:1.6;color:#2C2C2C"><span style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:' . $gold . '">Client</span><br>' . $buyer . '</td></tr></table>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:24px"><tr style="background:' . $cream . '">'
+        . '<th align="left" style="padding:9px 8px;font-size:12px;color:' . $brown . '">Désignation</th><th align="right" style="padding:9px 8px;font-size:12px;color:' . $brown . '">Qté</th><th align="right" style="padding:9px 8px;font-size:12px;color:' . $brown . '">Prix unit. HT</th><th align="right" style="padding:9px 8px;font-size:12px;color:' . $brown . '">Total HT</th></tr>' . $rows . '</table>'
+        . '<table role="presentation" width="300" align="right" cellpadding="0" cellspacing="0" style="margin-top:14px;width:300px">' . $tot . '</table><div style="clear:both"></div>'
+        . $notes
+        . '</td></tr>'
+        // Pied de page
+        . '<tr><td align="center" style="background:' . $brown . ';padding:22px 24px;' . $font . '">'
+        . '<div style="font-size:15px;font-weight:bold;color:#ffffff;margin-bottom:8px">' . esc($s['business_name']) . '</div><div style="font-size:13px;color:#E8D9BF;line-height:1.7">' . implode(' &nbsp;·&nbsp; ', $contact) . '</div>'
+        . '<div style="font-size:11px;color:#c9b99a;line-height:1.6;margin-top:10px">' . ($legal ? esc(implode(' — ', $legal)) : '') . '</div>'
+        . '</td></tr></table></td></tr></table></body></html>';
+}
+
 // ---------- Actions ----------
 try {
 switch ($action) {
@@ -496,8 +589,7 @@ case 'doc_send':
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) json_out(400, ['error' => 'Adresse email invalide ou manquante sur la fiche client']);
     $label = $d['type'] === 'invoice' ? 'Facture' : 'Devis';
     $msg = trim((string)($body['message'] ?? ''));
-    $html = doc_html($d, true);
-    if ($msg !== '') $html = str_replace('<div class="page">', '<div class="page"><p style="font-size:14px;line-height:1.6;margin:0 0 24px">' . nl2br(esc($msg)) . '</p>', $html);
+    $html = doc_email_html($d, $msg);
     if (!send_mail($to, "$label {$d['number']} - " . settings()['business_name'], $html)) json_out(502, ['error' => 'Envoi impossible (voir api/logs/app.log)']);
     app_log("ADMIN {$d['number']} envoyé à $to");
     store_update('documents', function (array $list) use ($d) {
